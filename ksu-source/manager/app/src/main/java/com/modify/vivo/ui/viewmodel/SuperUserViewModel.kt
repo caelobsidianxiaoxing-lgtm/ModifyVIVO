@@ -128,7 +128,7 @@ class SuperUserViewModel(
         }
     }
 
-    typealias AppInfo = me.weishu.kernelsu.data.model.AppInfo
+    typealias AppInfo = com.modify.vivo.data.model.AppInfo
 
     private val _uiState = MutableStateFlow(SuperUserUiState())
     val uiState: StateFlow<SuperUserUiState> = _uiState.asStateFlow()

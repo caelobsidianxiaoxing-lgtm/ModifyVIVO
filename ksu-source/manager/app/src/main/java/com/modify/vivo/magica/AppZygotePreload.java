@@ -1,4 +1,4 @@
-package me.weishu.kernelsu.magica;
+package com.modify.vivo.magica;
 
 import android.app.ZygotePreload;
 import android.content.pm.ApplicationInfo;

@@ -53,10 +53,10 @@ class DownloadService : Service() {
 
     companion object {
         const val CHANNEL_ID = "download_channel"
-        const val ACTION_DOWNLOAD = "me.weishu.kernelsu.action.DOWNLOAD"
-        const val ACTION_CANCEL = "me.weishu.kernelsu.action.CANCEL_DOWNLOAD"
-        const val ACTION_DISMISS_DOWNLOAD = "me.weishu.kernelsu.action.DISMISS_DOWNLOAD"
-        const val ACTION_INSTALL_MODULE = "me.weishu.kernelsu.action.INSTALL_MODULE"
+        const val ACTION_DOWNLOAD = "com.modify.vivo.action.DOWNLOAD"
+        const val ACTION_CANCEL = "com.modify.vivo.action.CANCEL_DOWNLOAD"
+        const val ACTION_DISMISS_DOWNLOAD = "com.modify.vivo.action.DISMISS_DOWNLOAD"
+        const val ACTION_INSTALL_MODULE = "com.modify.vivo.action.INSTALL_MODULE"
         const val EXTRA_URL = "url"
         const val EXTRA_TOKEN = "token"
         const val EXTRA_FILE_NAME = "fileName"

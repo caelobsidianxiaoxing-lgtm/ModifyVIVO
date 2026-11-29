@@ -89,7 +89,7 @@ import com.modify.vivo.ui.screen.sulog.SulogScreen
 import com.modify.vivo.ui.screen.superuser.SuperUserPager
 import com.modify.vivo.ui.screen.template.AppProfileTemplateScreen
 import com.modify.vivo.ui.screen.templateeditor.TemplateEditorScreen
-import com.modify.vivo.ui.theme.KernelSUTheme
+import com.modify.vivo.ui.theme.ModifyVIVOTheme
 import com.modify.vivo.ui.theme.LocalColorMode
 import com.modify.vivo.ui.theme.LocalEnableBlur
 import com.modify.vivo.ui.theme.LocalEnableFloatingBottomBar
@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
                 LocalModuleDescriptionMaxLines provides uiState.moduleDescriptionMaxLines,
                 LocalUiMode provides uiMode,
             ) {
-                KernelSUTheme(appSettings = appSettings, uiMode = uiMode) {
+                ModifyVIVOTheme(appSettings = appSettings, uiMode = uiMode) {
                     IntentDispatcher(intentChannel = intentChannel)
                     val swipeDismiss = if (uiState.enableSwipeDismiss) {
                         if (LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) {

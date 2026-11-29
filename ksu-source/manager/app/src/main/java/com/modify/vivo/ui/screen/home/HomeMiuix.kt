@@ -438,7 +438,7 @@ private fun SupportLinks(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val learnMoreUrl = stringResource(R.string.home_learn_kernelsu_url)
+    val learnMoreUrl = stringResource(R.string.home_learn_modifyvivo_url)
 
     Card(modifier = modifier) {
         ArrowPreference(
@@ -455,12 +455,12 @@ private fun SupportLinks(
             onClick = { onOpenUrl("https://patreon.com/weishu") },
         )
         ArrowPreference(
-            title = stringResource(R.string.home_learn_kernelsu),
-            summary = stringResource(R.string.home_click_to_learn_kernelsu),
+            title = stringResource(R.string.home_learn_modifyvivo),
+            summary = stringResource(R.string.home_click_to_learn_modifyvivo),
             startAction = {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = stringResource(R.string.home_learn_kernelsu),
+                    contentDescription = stringResource(R.string.home_learn_modifyvivo),
                     modifier = Modifier.padding(end = 6.dp),
                     tint = colorScheme.onBackground,
                 )

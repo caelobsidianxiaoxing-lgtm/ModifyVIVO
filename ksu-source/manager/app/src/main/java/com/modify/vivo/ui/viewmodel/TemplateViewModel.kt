@@ -26,7 +26,7 @@ class TemplateViewModel(
     private val repo: TemplateRepository = TemplateRepositoryImpl()
 ) : ViewModel() {
 
-    typealias TemplateInfo = me.weishu.kernelsu.data.model.TemplateInfo
+    typealias TemplateInfo = com.modify.vivo.data.model.TemplateInfo
 
     private val _uiState = MutableStateFlow(TemplateUiState())
     val uiState: StateFlow<TemplateUiState> = _uiState.asStateFlow()
@@ -80,9 +80,9 @@ class TemplateViewModel(
     }
 }
 
-fun getTemplateInfoById(id: String): me.weishu.kernelsu.data.model.TemplateInfo? {
+fun getTemplateInfoById(id: String): com.modify.vivo.data.model.TemplateInfo? {
     return runCatching {
-        me.weishu.kernelsu.data.model.TemplateInfo.fromJSON(JSONObject(getAppProfileTemplate(id)))
+        com.modify.vivo.data.model.TemplateInfo.fromJSON(JSONObject(getAppProfileTemplate(id)))
     }.onFailure {
         Log.e(TAG, "ignore invalid template: $it", it)
     }.getOrNull()

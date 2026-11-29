@@ -21,28 +21,19 @@ jobs:
 
       - name: Setup Android SDK
         run: |
-          export ANDROID_HOME=$HOME/android-sdk
-          mkdir -p $ANDROID_HOME/licenses
-          echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > $ANDROID_HOME/licenses/android-sdk-license
-          echo "d975f751176a0ee86545fc23f7953daf1d92ac42" > $ANDROID_HOME/licenses/android-sdk-license-c81a61d9
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          mkdir -p "$SDK_DIR/licenses"
+          echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_DIR/licenses/android-sdk-license"
+          echo "d975f751176a0ee86545fc23f7953daf1d92ac42" > "$SDK_DIR/licenses/android-sdk-license-c81a61d9"
+          echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> $GITHUB_ENV
 
-      - name: Create signing.properties
+      - name: Build APK
+        working-directory: ksu-source/manager
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          cat > ksu-source/manager/sign.properties << EOF
-          KEYSTORE_FILE=$PWD/modifyvivo.keystore
-          KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD
-          KEY_ALIAS=$KEY_ALIAS
-          KEY_PASSWORD=$KEY_PASSWORD
-          EOF
-          echo "✅ 签名配置完成"
-
-      - name: Build APK
-        working-directory: ksu-source/manager
         run: |
           chmod +x gradlew
           
@@ -55,10 +46,13 @@ jobs:
           
           echo "开始编译..."
           ./gradlew assembleRelease \
-            -x externalNativeBuildRelease \
+            -PKEYSTORE_FILE="$GITHUB_WORKSPACE/modifyvivo.keystore" \
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
+            -PKEY_ALIAS="$KEY_ALIAS" \
+            -PKEY_PASSWORD="$KEY_PASSWORD" \
             --no-daemon \
             -Pandroid.useAndroidX=true \
-            2>&1 | tail -150
+            2>&1
           
           echo ""
           echo "================================"
