@@ -76,7 +76,7 @@ jobs:
 
       - name: Create Release
         if: success()
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: ksu-source/manager/app/build/outputs/apk/release/ModifyVIVO-release.apk
           tag_name: v${{ github.run_number }}
