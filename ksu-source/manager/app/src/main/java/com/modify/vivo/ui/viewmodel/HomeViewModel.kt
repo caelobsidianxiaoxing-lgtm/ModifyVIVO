@@ -13,23 +13,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.modify.vivo.BuildConfig
 import com.modify.vivo.Natives
-import com.modify.vivo.data.repository.SettingsRepository
-import com.modify.vivo.data.repository.SettingsRepositoryImpl
 import com.modify.vivo.detection.LspDetector
 import com.modify.vivo.getKernelVersion
 import com.modify.vivo.ksuApp
 import com.modify.vivo.ui.screen.home.HomeUiState
 import com.modify.vivo.ui.screen.home.SystemInfo
 import com.modify.vivo.ui.screen.home.getManagerVersion
-import com.modify.vivo.ui.util.checkNewVersion
 import com.modify.vivo.ui.util.getSELinuxStatusRaw
-import com.modify.vivo.ui.util.module.LatestVersionInfo
 import com.modify.vivo.ui.util.resolveDeviceName
 import com.modify.vivo.ui.util.rootAvailable
 
-class HomeViewModel(
-    private val settingsRepo: SettingsRepository = SettingsRepositoryImpl()
-) : ViewModel() {
+class HomeViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(buildState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -38,10 +32,6 @@ class HomeViewModel(
         viewModelScope.launch {
             val baseState = withContext(Dispatchers.IO) { buildState() }
             _uiState.update { baseState }
-            if (baseState.checkUpdateEnabled) {
-                val latestVersionInfo = withContext(Dispatchers.IO) { checkNewVersion() }
-                _uiState.update { it.copy(latestVersionInfo = latestVersionInfo) }
-            }
         }
     }
 
@@ -71,8 +61,6 @@ class HomeViewModel(
             isRootAvailable = isRootAvailable,
             isSafeMode = Natives.isSafeMode,
             isLateLoadMode = Natives.isLateLoadMode,
-            checkUpdateEnabled = settingsRepo.checkUpdate,
-            latestVersionInfo = LatestVersionInfo(),
             currentManagerVersionCode = managerVersion.versionCode,
             isLspAvailable = isLspAvailable,
             systemInfo = SystemInfo(

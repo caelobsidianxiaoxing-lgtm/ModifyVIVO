@@ -93,46 +93,10 @@ fun HomePagerMaterial(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            if (state.checkUpdateEnabled) {
-                UpdateCard(state = state, actions = actions)
-            }
-            if (state.showManagerPrBuildWarning) {
-                WarningCard(stringResource(id = R.string.home_pr_build_warning), level = WarningLevel.Notice)
-            } else if (state.showKernelPrBuildWarning) {
-                WarningCard(stringResource(id = R.string.home_pr_kernel_warning), level = WarningLevel.Notice)
-            }
-            if (state.showGkiWarning) {
-                WarningCard(stringResource(id = R.string.home_gki_warning), level = WarningLevel.Notice)
-            }
-            if (state.requiresNewKernel) {
-                WarningCard(
-                    stringResource(
-                        id = if (state.canInstallKernelUpdate) R.string.require_kernel_version else R.string.require_kernel_version_gki
-                    ),
-                    onClick = if (state.canInstallKernelUpdate) actions.onInstallClick else null
-                )
-            }
-            if (state.requiresNewManager) {
-                WarningCard(
-                    stringResource(
-                        id = R.string.require_manager_version
-                    )
-                )
-            }
-            if (state.showLkmUpdate) {
-                WarningCard(
-                    message = stringResource(R.string.home_lkm_update_available),
-                    level = WarningLevel.Notice,
-                    onClick = actions.onInstallClick,
-                )
-            }
             if (state.showRootWarning) {
                 WarningCard(stringResource(id = R.string.grant_root_failed))
             }
-            StatusCard(
-                state = state,
-                actions = actions,
-            )
+            StatusCard(state = state)
             InfoCard(systemInfo = state.systemInfo)
             SupportLinks(onOpenUrl = actions.onOpenUrl)
             Spacer(
@@ -145,38 +109,6 @@ fun HomePagerMaterial(
     }
 }
 
-@Composable
-private fun UpdateCard(
-    state: HomeUiState,
-    actions: HomeActions,
-) {
-    val newVersion = state.latestVersionInfo
-    val title = stringResource(id = R.string.module_changelog)
-    val updateText = stringResource(id = R.string.module_update)
-
-    AnimatedVisibility(
-        visible = state.hasUpdate,
-        enter = fadeIn() + expandVertically(),
-        exit = shrinkVertically() + fadeOut()
-    ) {
-        val updateDialog = rememberConfirmDialog(onConfirm = { actions.onOpenUrl(newVersion.downloadUrl) })
-        WarningCard(
-            message = stringResource(id = R.string.new_version_available, newVersion.versionCode),
-            level = WarningLevel.Notice
-        ) {
-            if (newVersion.changelog.isEmpty()) {
-                actions.onOpenUrl(newVersion.downloadUrl)
-            } else {
-                updateDialog.showConfirm(
-                    title = title,
-                    content = newVersion.changelog,
-                    markdown = true,
-                    confirm = updateText
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun TopBar(
@@ -194,47 +126,42 @@ private fun TopBar(
 @Composable
 private fun StatusCard(
     state: HomeUiState,
-    actions: HomeActions,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        // 新逻辑：基于 Root + LSP 双重检测
         val hasRoot = state.ksuVersion != null
         val hasLsp = state.isLspAvailable
         val statusLevel = state.systemStatusLevel
-        
-        // 颜色根据状态级别
+
         val containerColor = when (statusLevel) {
-            SystemStatusLevel.Active -> MaterialTheme.colorScheme.secondaryContainer  // 绿色
-            SystemStatusLevel.Limited -> MaterialTheme.colorScheme.tertiaryContainer  // 黄色
-            SystemStatusLevel.Inactive -> MaterialTheme.colorScheme.errorContainer    // 红色
+            SystemStatusLevel.Active -> MaterialTheme.colorScheme.secondaryContainer
+            SystemStatusLevel.Limited -> MaterialTheme.colorScheme.tertiaryContainer
+            SystemStatusLevel.Inactive -> MaterialTheme.colorScheme.errorContainer
         }
         val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
 
-        // 图标根据状态
         val statusIcon = when (statusLevel) {
-            SystemStatusLevel.Active -> Icons.Rounded.CheckCircle      // ✅ 绿色
-            SystemStatusLevel.Limited -> Icons.Rounded.Warning         // ⚠️ 黄色
-            SystemStatusLevel.Inactive -> Icons.Rounded.Block          // 🚫 红色
+            SystemStatusLevel.Active -> Icons.Rounded.CheckCircle
+            SystemStatusLevel.Limited -> Icons.Rounded.Warning
+            SystemStatusLevel.Inactive -> Icons.Rounded.Block
         }
-        
-        // 标题和副标题
+
         val statusTitle = when {
-            hasRoot && hasLsp -> stringResource(R.string.home_working)  // "Working"
-            hasRoot -> stringResource(R.string.home_root_only)          // "Root Only"
-            hasLsp -> stringResource(R.string.home_lsp_only)            // "LSP Only"
-            else -> stringResource(R.string.home_not_installed)         // "Not Installed"
+            hasRoot && hasLsp -> stringResource(R.string.home_working)
+            hasRoot -> stringResource(R.string.home_root_only)
+            hasLsp -> stringResource(R.string.home_lsp_only)
+            else -> stringResource(R.string.home_none_detected)
         }
-        
+
         val statusSummary = when {
             hasRoot && hasLsp -> stringResource(
                 R.string.home_working_version,
                 "${state.ksuVersion}-${state.kernelUAPIVersion}"
             )
-            hasRoot -> stringResource(R.string.home_root_active)        // Root 已激活
-            hasLsp -> stringResource(R.string.home_lsp_active)          // LSP 已激活
-            else -> stringResource(R.string.home_click_to_install)      // 点击安装
+            hasRoot -> stringResource(R.string.home_root_active)
+            hasLsp -> stringResource(R.string.home_lsp_active)
+            else -> stringResource(R.string.home_none_detected_hint)
         }
-        
+
         val workingMode = if (hasRoot) {
             when (state.lkmMode) {
                 null -> ""
@@ -251,18 +178,6 @@ private fun StatusCard(
                     backgroundColor = MaterialTheme.colorScheme.primary
                 )
             }
-        } else if (!hasRoot && state.kernelVersion.isGKI() && state.isSELinuxPermissive) {
-            {
-                Button(
-                    onClick = actions.onJailbreakClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(stringResource(R.string.home_jailbreak))
-                }
-            }
         } else null
 
         Surface(
@@ -270,11 +185,6 @@ private fun StatusCard(
             color = containerColor,
             contentColor = contentColor,
             shape = MaterialTheme.shapes.large,
-            onClick = {
-                if (!state.isLateLoadMode) {
-                    actions.onInstallClick()
-                }
-            }
         ) {
             ListItem(
                 modifier = Modifier,
@@ -290,14 +200,6 @@ private fun StatusCard(
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        if (state.showCustomLkmBadge) {
-                            Spacer(Modifier.width(8.dp))
-                            StatusTag(
-                                label = stringResource(R.string.home_lkm_custom),
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            )
-                        }
                     }
                 },
                 verticalAlignment = Alignment.CenterVertically,
@@ -315,28 +217,13 @@ private fun StatusCard(
                             text = statusTitle,
                             style = MaterialTheme.typography.titleMediumEmphasized
                         )
-                        if (hasRoot && state.isSafeMode) {
-                            Spacer(Modifier.width(8.dp))
-                            StatusTag(
-                                label = stringResource(id = R.string.safe_mode),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                backgroundColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        }
-                        if (hasRoot && state.isLateLoadMode) {
-                            Spacer(Modifier.width(8.dp))
-                            StatusTag(
-                                label = stringResource(id = R.string.jailbreak_mode),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                backgroundColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        }
                     }
                 },
             )
         }
     }
 }
+
 
 @Composable
 private fun WarningCard(
@@ -497,34 +384,25 @@ private fun InfoCard(
 @Preview(name = "Activated")
 @Composable
 private fun StatusCardActivatedPreview() {
-    StatusCard(
-        state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true),
-        actions = HomeActions({}, {})
-    )
+    StatusCard(state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true))
 }
 
 @Preview(name = "Not Activated")
 @Composable
 private fun StatusCardNotActivatedPreview() {
-    StatusCard(state = previewHomeScreenState(ksuVersion = null, lkmMode = null), actions = HomeActions({}, {}))
+    StatusCard(state = previewHomeScreenState(ksuVersion = null, lkmMode = null))
 }
 
 @Preview(name = "Permissive")
 @Composable
 private fun StatusCardPermissivePreview() {
-    StatusCard(
-        state = previewHomeScreenState(ksuVersion = null, lkmMode = null, selinuxStatus = "Permissive"),
-        actions = HomeActions({}, {})
-    )
+    StatusCard(state = previewHomeScreenState(ksuVersion = null, lkmMode = null, selinuxStatus = "Permissive"))
 }
 
 @Preview(name = "Jailbreak")
 @Composable
 private fun StatusCardJailbreakPreview() {
-    StatusCard(
-        state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true, isLateLoadMode = true),
-        actions = HomeActions({}, {})
-    )
+    StatusCard(state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true, isLateLoadMode = true))
 }
 
 private val previewSystemInfo = SystemInfo(
@@ -600,6 +478,7 @@ private fun previewHomeScreenState(
     isSafeMode: Boolean = false,
     isLateLoadMode: Boolean = false,
     selinuxStatus: String = "Enforcing",
+    isLspAvailable: Boolean = false,
 ) = HomeUiState(
     kernelVersion = KernelVersion(6, 1, 0),
     ksuVersion = ksuVersion,
@@ -613,10 +492,9 @@ private fun previewHomeScreenState(
     isRootAvailable = ksuVersion != null,
     isSafeMode = isSafeMode,
     isLateLoadMode = isLateLoadMode,
-    checkUpdateEnabled = false,
-    latestVersionInfo = com.modify.vivo.ui.util.module.LatestVersionInfo(),
     currentManagerVersionCode = 10000,
     systemInfo = previewSystemInfo.copy(selinuxStatus = selinuxStatus),
     kernelUAPIVersion = 1,
     managerUAPIVersion = 1,
+    isLspAvailable = isLspAvailable,
 )

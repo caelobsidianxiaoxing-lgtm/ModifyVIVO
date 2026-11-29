@@ -3,6 +3,8 @@
     <string name="home">Home</string>
     <string name="home_not_installed">Not installed</string>
     <string name="home_click_to_install">Tap to install</string>
+    <string name="home_none_detected">No access detected</string>
+    <string name="home_none_detected_hint">Neither Root nor LSP framework was detected</string>
     <string name="home_working">Working</string>
     <string name="home_working_version">Version: %s</string>
     <string name="home_root_only">Root Only</string>

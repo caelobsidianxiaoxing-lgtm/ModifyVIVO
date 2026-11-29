@@ -2,7 +2,6 @@ package com.modify.vivo.ui.screen.home
 
 import androidx.compose.runtime.Immutable
 import com.modify.vivo.KernelVersion
-import com.modify.vivo.ui.util.module.LatestVersionInfo
 
 @Immutable
 data class HomeUiState(
@@ -20,8 +19,6 @@ data class HomeUiState(
     val isRootAvailable: Boolean,
     val isSafeMode: Boolean,
     val isLateLoadMode: Boolean,
-    val checkUpdateEnabled: Boolean,
-    val latestVersionInfo: LatestVersionInfo,
     val currentManagerVersionCode: Long,
     val systemInfo: SystemInfo,
     val isLspAvailable: Boolean = false,
@@ -56,9 +53,6 @@ data class HomeUiState(
     val showKernelPrBuildWarning: Boolean
         get() = isManager && !isManagerPrBuild && isKernelPrBuild
 
-    val hasUpdate: Boolean
-        get() = latestVersionInfo.versionCode > currentManagerVersionCode
-    
     /**
      * 系统状态级别
      * Active: Root ✅ AND LSP ✅
@@ -86,7 +80,5 @@ enum class SystemStatusLevel {
 
 @Immutable
 data class HomeActions(
-    val onInstallClick: () -> Unit,
     val onOpenUrl: (String) -> Unit,
-    val onJailbreakClick: () -> Unit = {},
 )
