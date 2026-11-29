@@ -1,0 +1,89 @@
+name: Build ModifyVIVO APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p $ANDROID_HOME/licenses
+          echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > $ANDROID_HOME/licenses/android-sdk-license
+          echo "d975f751176a0ee86545fc23f7953daf1d92ac42" > $ANDROID_HOME/licenses/android-sdk-license-c81a61d9
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+
+      - name: Create signing.properties
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cat > ksu-source/manager/sign.properties << EOF
+          KEYSTORE_FILE=$PWD/modifyvivo.keystore
+          KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD
+          KEY_ALIAS=$KEY_ALIAS
+          KEY_PASSWORD=$KEY_PASSWORD
+          EOF
+          echo "✅ 签名配置完成"
+
+      - name: Build APK
+        working-directory: ksu-source/manager
+        run: |
+          chmod +x gradlew
+          
+          echo "================================"
+          echo "构建信息"
+          echo "================================"
+          java -version
+          ./gradlew --version
+          echo ""
+          
+          echo "开始编译..."
+          ./gradlew assembleRelease \
+            -x externalNativeBuildRelease \
+            --no-daemon \
+            -Pandroid.useAndroidX=true \
+            2>&1 | tail -150
+          
+          echo ""
+          echo "================================"
+          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            echo "✅ 编译成功！"
+            ls -lh app/build/outputs/apk/release/app-release.apk
+          else
+            echo "❌ 编译失败"
+            exit 1
+          fi
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModifyVIVO-APK
+          path: ksu-source/manager/app/build/outputs/apk/release/app-release.apk
+
+      - name: Create Release
+        if: success()
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ksu-source/manager/app/build/outputs/apk/release/app-release.apk
+          tag_name: v${{ github.run_number }}
+          name: ModifyVIVO Release ${{ github.run_number }}
+          body: "✅ ModifyVIVO APK 编译成功！"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
