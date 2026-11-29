@@ -431,7 +431,6 @@ private fun HomeScreenPreviewContent(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            val actions = HomeActions({}, {})
             StatusCard(
                 state = previewHomeScreenState(
                     ksuVersion = ksuVersion,
@@ -439,8 +438,7 @@ private fun HomeScreenPreviewContent(
                     isSafeMode = isSafeMode,
                     isLateLoadMode = isLateLoadMode,
                     selinuxStatus = selinuxStatus,
-                ),
-                actions = actions
+                )
             )
             InfoCard(previewSystemInfo.copy(selinuxStatus = selinuxStatus))
             SupportLinks(onOpenUrl = {})
