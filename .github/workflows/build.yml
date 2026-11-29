@@ -56,11 +56,14 @@ jobs:
           
           echo ""
           echo "================================"
-          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
-            echo "✅ 编译成功！"
-            ls -lh app/build/outputs/apk/release/app-release.apk
+          APK_PATH=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
+          if [ -n "$APK_PATH" ] && [ -f "$APK_PATH" ]; then
+            echo "✅ 编译成功！APK: $APK_PATH"
+            ls -lh "$APK_PATH"
+            cp "$APK_PATH" app/build/outputs/apk/release/ModifyVIVO-release.apk
           else
-            echo "❌ 编译失败"
+            echo "❌ 编译失败：未找到 APK 文件"
+            ls -la app/build/outputs/apk/release/ || true
             exit 1
           fi
 
@@ -69,13 +72,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ModifyVIVO-APK
-          path: ksu-source/manager/app/build/outputs/apk/release/app-release.apk
+          path: ksu-source/manager/app/build/outputs/apk/release/ModifyVIVO-release.apk
 
       - name: Create Release
         if: success()
         uses: softprops/action-gh-release@v1
         with:
-          files: ksu-source/manager/app/build/outputs/apk/release/app-release.apk
+          files: ksu-source/manager/app/build/outputs/apk/release/ModifyVIVO-release.apk
           tag_name: v${{ github.run_number }}
           name: ModifyVIVO Release ${{ github.run_number }}
           body: "✅ ModifyVIVO APK 编译成功！"
