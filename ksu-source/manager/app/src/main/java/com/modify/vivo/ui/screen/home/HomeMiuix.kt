@@ -179,7 +179,7 @@ private fun StatusCard(
 
     Column {
         when {
-            hasRoot -> {
+            hasRoot && hasLsp -> {
                 val workingState = buildString {
                     if (state.isSafeMode) {
                         append(" [${stringResource(id = R.string.safe_mode)}]")
@@ -193,18 +193,14 @@ private fun StatusCard(
                     true -> "LKM"
                     else -> "GKI"
                 }
-                val workingText = if (hasLsp) {
-                    "${stringResource(id = R.string.home_working)}$workingState"
-                } else {
-                    stringResource(id = R.string.home_root_only)
-                }
-                val summaryText = when {
-                    state.ksuVersion != null -> stringResource(
+                val workingText = "${stringResource(id = R.string.home_working)}$workingState"
+                val summaryText = if (state.ksuVersion != null) {
+                    stringResource(
                         R.string.home_working_version,
                         "${state.ksuVersion}-${state.kernelUAPIVersion}"
                     )
-                    hasLsp -> stringResource(R.string.home_all_ready)
-                    else -> stringResource(R.string.home_root_active)
+                } else {
+                    stringResource(R.string.home_all_ready)
                 }
 
                 Row(
@@ -281,7 +277,7 @@ private fun StatusCard(
                 }
             }
 
-            hasLsp -> {
+            hasRoot || hasLsp -> {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.defaultColors(
@@ -295,8 +291,16 @@ private fun StatusCard(
                     pressFeedbackType = PressFeedbackType.Tilt
                 ) {
                     BasicComponent(
-                        title = stringResource(R.string.home_lsp_only),
-                        summary = stringResource(R.string.home_lsp_active),
+                        title = if (hasRoot) {
+                            stringResource(R.string.home_root_only)
+                        } else {
+                            stringResource(R.string.home_lsp_only)
+                        },
+                        summary = if (hasRoot) {
+                            stringResource(R.string.home_root_active)
+                        } else {
+                            stringResource(R.string.home_lsp_active)
+                        },
                         startAction = {
                             Icon(
                                 Icons.Rounded.ErrorOutline,

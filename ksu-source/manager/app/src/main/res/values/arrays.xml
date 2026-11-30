@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 推荐作用域：模块默认建议勾选的包名 -->
+    <string-array name="xposed_scope">
+        <item>com.modify.vivo</item>
+        <item>com.android.settings</item>
+        <item>com.android.systemui</item>
+        <item>android</item>
+    </string-array>
+</resources>
