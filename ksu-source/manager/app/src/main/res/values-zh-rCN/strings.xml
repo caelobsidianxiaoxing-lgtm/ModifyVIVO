@@ -11,6 +11,7 @@
     <string name="home_root_active">Root已激活，LSP不可用</string>
     <string name="home_lsp_only">仅LSP</string>
     <string name="home_lsp_active">LSP已激活，Root不可用</string>
+    <string name="home_all_ready">Root 已激活，LSP 框架已就绪</string>
     <string name="home_lkm_update_available">内嵌 LKM 有可用更新，点击更新</string>
     <string name="home_lkm_custom">自定义</string>
     <string name="home_unsupported">不支持</string>

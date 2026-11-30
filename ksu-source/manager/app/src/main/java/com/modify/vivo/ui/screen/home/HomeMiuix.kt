@@ -206,10 +206,14 @@ private fun StatusCard(
                 else -> stringResource(R.string.home_none_detected)
             },
             summary = when {
-                ready -> stringResource(
-                    R.string.home_working_version,
-                    "${state.ksuVersion}-${state.kernelUAPIVersion}"
-                )
+                ready -> if (state.ksuVersion != null) {
+                    stringResource(
+                        R.string.home_working_version,
+                        "${state.ksuVersion}-${state.kernelUAPIVersion}"
+                    )
+                } else {
+                    stringResource(R.string.home_all_ready)
+                }
                 hasRoot -> stringResource(R.string.home_root_active)
                 hasLsp -> stringResource(R.string.home_lsp_active)
                 else -> stringResource(R.string.home_none_detected_hint)
