@@ -176,60 +176,169 @@ private fun StatusCard(
 ) {
     val hasRoot = state.isRootAvailable || state.ksuVersion != null
     val hasLsp = state.isLspAvailable
-    val ready = hasRoot && hasLsp
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
-            color = when {
-                ready -> if (isDynamicColor) colorScheme.secondaryContainer
-                else if (isInDarkTheme()) Color(0xFF1A3825)
-                else Color(0xFFDFFAE4)
-
-                hasRoot || hasLsp -> if (isDynamicColor) colorScheme.tertiaryContainer
-                else if (isInDarkTheme()) Color(0xFF3A3320)
-                else Color(0xFFFFF4D6)
-
-                else -> if (isDynamicColor) colorScheme.errorContainer
-                else if (isInDarkTheme()) Color(0xFF3B1E1E)
-                else Color(0xFFFFE2E0)
-            }
-        ),
-        showIndication = false,
-        pressFeedbackType = PressFeedbackType.Tilt
-    ) {
-        BasicComponent(
-            title = when {
-                ready -> stringResource(R.string.home_working)
-                hasRoot -> stringResource(R.string.home_root_only)
-                hasLsp -> stringResource(R.string.home_lsp_only)
-                else -> stringResource(R.string.home_none_detected)
-            },
-            summary = when {
-                ready -> if (state.ksuVersion != null) {
-                    stringResource(
+    Column {
+        when {
+            hasRoot -> {
+                val workingState = buildString {
+                    if (state.isSafeMode) {
+                        append(" [${stringResource(id = R.string.safe_mode)}]")
+                    }
+                    if (state.isLateLoadMode) {
+                        append(" [${stringResource(id = R.string.jailbreak_mode)}]")
+                    }
+                }
+                val workingMode = when (state.lkmMode) {
+                    null -> null
+                    true -> "LKM"
+                    else -> "GKI"
+                }
+                val workingText = if (hasLsp) {
+                    "${stringResource(id = R.string.home_working)}$workingState"
+                } else {
+                    stringResource(id = R.string.home_root_only)
+                }
+                val summaryText = when {
+                    state.ksuVersion != null -> stringResource(
                         R.string.home_working_version,
                         "${state.ksuVersion}-${state.kernelUAPIVersion}"
                     )
-                } else {
-                    stringResource(R.string.home_all_ready)
+                    hasLsp -> stringResource(R.string.home_all_ready)
+                    else -> stringResource(R.string.home_root_active)
                 }
-                hasRoot -> stringResource(R.string.home_root_active)
-                hasLsp -> stringResource(R.string.home_lsp_active)
-                else -> stringResource(R.string.home_none_detected_hint)
-            },
-            startAction = {
-                Icon(
-                    if (ready) Icons.Rounded.CheckCircleOutline else Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = 6.dp),
-                    tint = colorScheme.onBackground,
-                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.defaultColors(
+                            color = when {
+                                isDynamicColor -> colorScheme.secondaryContainer
+                                isInDarkTheme() -> Color(0xFF1A3825)
+                                else -> Color(0xFFDFFAE4)
+                            }
+                        ),
+                        showIndication = false,
+                        pressFeedbackType = PressFeedbackType.Tilt
+                    ) {
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .offset(27.dp, 31.dp),
+                                contentAlignment = Alignment.BottomEnd
+                            ) {
+                                Icon(
+                                    modifier = Modifier.size(110.dp),
+                                    imageVector = Icons.Rounded.CheckCircleOutline,
+                                    tint = if (isDynamicColor) {
+                                        colorScheme.primary.copy(alpha = 0.8f)
+                                    } else {
+                                        Color(0xFF36D167)
+                                    },
+                                    contentDescription = null
+                                )
+                            }
+                            if (workingMode != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(16.dp, 10.dp),
+                                    contentAlignment = Alignment.BottomStart,
+                                ) {
+                                    Text(
+                                        text = workingMode,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp, 14.dp),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                Column {
+                                    Text(
+                                        text = workingText,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.height(1.dp))
+                                    Text(
+                                        text = summaryText,
+                                        fontSize = 15.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        )
+
+            hasLsp -> {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.defaultColors(
+                        color = when {
+                            isDynamicColor -> colorScheme.tertiaryContainer
+                            isInDarkTheme() -> Color(0xFF3A3320)
+                            else -> Color(0xFFFFF4D6)
+                        }
+                    ),
+                    showIndication = false,
+                    pressFeedbackType = PressFeedbackType.Tilt
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.home_lsp_only),
+                        summary = stringResource(R.string.home_lsp_active),
+                        startAction = {
+                            Icon(
+                                Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        }
+                    )
+                }
+            }
+
+            else -> {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.defaultColors(
+                        color = when {
+                            isDynamicColor -> colorScheme.errorContainer
+                            isInDarkTheme() -> Color(0xFF3B1E1E)
+                            else -> Color(0xFFFFE2E0)
+                        }
+                    ),
+                    showIndication = false,
+                    pressFeedbackType = PressFeedbackType.Tilt
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.home_none_detected),
+                        summary = stringResource(R.string.home_none_detected_hint),
+                        startAction = {
+                            Icon(
+                                Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp),
+                                tint = colorScheme.onBackground,
+                            )
+                        }
+                    )
+                }
+            }
+        }
     }
 }
-
 
 @Composable
 private fun SupportLinks(

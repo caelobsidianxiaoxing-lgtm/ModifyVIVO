@@ -188,6 +188,8 @@ base {
 }
 
 dependencies {
+    // Xposed API 仅编译期引用，运行时由 LSPosed 框架提供
+    compileOnly(project(":xposed-stub"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 

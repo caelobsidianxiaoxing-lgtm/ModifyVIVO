@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -193,7 +194,11 @@ private fun StatusCard(
             ListItem(
                 modifier = Modifier,
                 leadingContent = {
-                    Icon(statusIcon, contentDescription = statusTitle)
+                    Icon(
+                        statusIcon,
+                        contentDescription = statusTitle,
+                        modifier = Modifier.size(if (statusLevel == SystemStatusLevel.Active) 40.dp else 24.dp)
+                    )
                 },
                 trailingContent = statusTrailing,
                 overlineContent = null,
