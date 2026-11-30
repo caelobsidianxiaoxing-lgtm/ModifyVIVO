@@ -1,7 +1,7 @@
 package com.modify.vivo.mod
 
 import android.app.Activity
-import android.graphics.BitmapDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.widget.ImageView
 import android.widget.TextView
