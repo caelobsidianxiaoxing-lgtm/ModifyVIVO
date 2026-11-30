@@ -1,17 +1,17 @@
 package com.modify.vivo.detection
 
+import android.os.Process
 import android.util.Log
+import com.modify.vivo.hook.ModifyVivoHook
 import com.modify.vivo.ksuApp
-import com.modify.vivo.ui.util.getRootShell
-import com.topjohnwu.superuser.ShellUtils
+import java.io.File
 
 /**
  * LSP 框架检测工具类
  *
- * 同时兼容 LSPosed 的两种安装方式：
- *  - Zygisk 版（/data/adb/modules/zygisk_lsposed）
- *  - Riru 版（/data/adb/modules/riru_lsposed）
- * 并额外检测 LSPosed 管理器 App，即使应用暂时拿不到 root 也能判断“已安装”。
+ * “可用”只认一件事：LSPosed/LSPatch 真的把模块注入到了本应用进程里。
+ * 判定方式是模块入口 [ModifyVivoHook] 在注入时写入当前 pid，
+ * 本类读取该文件并比对 pid —— 未启用模块时永远对不上，不会再误报。
  */
 object LspDetector {
     private const val TAG = "LspDetector"
@@ -22,58 +22,27 @@ object LspDetector {
         "org.lsposed.lspatch",
     )
 
-    private val INSTALL_DIRS = listOf(
-        "/data/adb/lspd",
-        "/data/adb/lsposed",
-        "/data/adb/modules/zygisk_lsposed",
-        "/data/adb/modules/riru_lsposed",
-        "/data/adb/modules/lsposed",
-    )
-
-    /**
-     * 框架是否已安装：优先用 root 检查安装目录，拿不到 root 时退化为检测管理器 App
-     */
-    fun isLspFrameworkInstalled(): Boolean {
-        val shell = runCatching { getRootShell() }.getOrNull()
-        if (shell != null) {
-            val cmd = INSTALL_DIRS.joinToString(" ") { "[ -d $it ] && echo YES" }
-            val out = runCatching {
-                ShellUtils.fastCmd(shell, "$cmd 2>/dev/null || true")
-            }.getOrDefault("")
-            if (out.contains("YES")) return true
-        }
-        return isManagerInstalled()
-    }
-
-    /**
-     * lspd 守护进程是否正在运行
-     */
-    fun isLspFrameworkActive(): Boolean {
-        val shell = runCatching { getRootShell() }.getOrNull() ?: return false
-        val out = runCatching {
-            ShellUtils.fastCmd(shell, "ps -A 2>/dev/null | grep -q '[l]spd' && echo ACTIVE || true")
-        }.getOrDefault("")
-        return out.contains("ACTIVE")
-    }
-
-    private fun isManagerInstalled(): Boolean {
+    /** 标记文件内容 == 当前进程 pid，说明模块已注入本进程 */
+    fun isLspInjected(): Boolean {
         return try {
-            val pm = ksuApp.packageManager
-            MANAGER_PACKAGES.any { pkg ->
-                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "package check failed", e)
+            val file = File(ksuApp.filesDir, ModifyVivoHook.MARKER_NAME)
+            if (!file.exists()) return false
+            val recordedPid = file.readText().trim().toIntOrNull() ?: return false
+            recordedPid == Process.myPid()
+        } catch (e: Throwable) {
+            Log.w(TAG, "read injection marker failed", e)
             false
         }
     }
 
-    /**
-     * LSP 框架是否可用：已安装即视为可用（进程检测只是补充判断）
-     */
-    fun isLspAvailable(): Boolean {
-        val installed = isLspFrameworkInstalled()
-        if (!installed) return false
-        return true
+    /** 框架本体是否已安装（只用于展示，不代表已注入） */
+    fun isLspFrameworkInstalled(): Boolean = try {
+        val pm = ksuApp.packageManager
+        MANAGER_PACKAGES.any { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }
+    } catch (e: Exception) {
+        false
     }
+
+    /** 已注入才视为可用 */
+    fun isLspAvailable(): Boolean = isLspInjected()
 }
