@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 private const val MODULE_PAGE_TITLE = "模块"
 
 private data class ModuleEntry(
+    val id: String,
     val icon: ImageVector,
     val title: String,
     val summary: String,
@@ -65,56 +66,67 @@ private data class ModuleEntry(
 
 private val moduleEntries = listOf(
     ModuleEntry(
+        id = "background",
         icon = Icons.Filled.Brush,
         title = "背景自定义",
         summary = "设置界面的背景与文字样式",
     ),
     ModuleEntry(
+        id = "game_sidebar",
         icon = Icons.Filled.SportsEsports,
         title = "游戏侧边栏背景",
         summary = "支持左右两侧独立调节透明度",
     ),
     ModuleEntry(
+        id = "bg_effect",
         icon = Icons.Filled.Image,
         title = "背景图与效果",
         summary = "自由选择背景图片，支持顶部渐隐效果、整体透明度调节，或直接应用原图。",
     ),
     ModuleEntry(
+        id = "account",
         icon = Icons.Filled.AccountCircle,
         title = "账号区文字与头像",
         summary = "自定义顶部两行文字，以及左侧头像（上传后自动裁切为圆形）。",
     ),
     ModuleEntry(
+        id = "menu_text",
         icon = Icons.Filled.TextFields,
         title = "整个菜单文字更改",
         summary = "全面修改界面文字，包含首页条目、子页面小字以及状态栏文字。",
     ),
     ModuleEntry(
+        id = "device_info",
         icon = Icons.Filled.Info,
         title = "关于本机信息",
         summary = "查看或修改本机的型号、处理器、内存、存储等硬件参数。",
     ),
     ModuleEntry(
+        id = "system_card",
         icon = Icons.Filled.CardGiftcard,
         title = "系统卡片修改",
         summary = "自定义“关于本机”顶部的图片，以及系统升级页的大卡片背景。",
     ),
     ModuleEntry(
+        id = "click_alpha",
         icon = Icons.Filled.Opacity,
         title = "点击框透明度",
         summary = "支持将一级界面与二三级界面的点击框透明度进行分开调节。",
     ),
     ModuleEntry(
+        id = "super_card",
         icon = Icons.Filled.Layers,
         title = "超级卡包底图",
         summary = "修改右下角划出的卡片面板背景，可通过指定资源名称来替换底图。",
     ),
     ModuleEntry(
+        id = "fingerprint",
         icon = Icons.Filled.Fingerprint,
         title = "指纹弹窗背景",
         summary = "自定义支付时出现的液态小弹窗背景图。",
     ),
     ModuleEntry(
+        id = "dialpad",
         icon = Icons.Filled.PhoneAndroid,
         title = "电话拨号界面更改",
         summary = "修改拨号键区与底部背景图，支持选图、调节透明度及设置圆角。",
@@ -131,12 +143,12 @@ fun ModulePager(
     when (LocalUiMode.current) {
         UiMode.Miuix -> ModulePlaceholderMiuix(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { title -> navigator.push(Route.ModuleDetail(title)) },
+            onRowClick = { id, title -> navigator.push(Route.ModuleConfig(id, title)) },
         )
 
         UiMode.Material -> ModulePlaceholderMaterial(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { title -> navigator.push(Route.ModuleDetail(title)) },
+            onRowClick = { id, title -> navigator.push(Route.ModuleConfig(id, title)) },
         )
     }
 }
@@ -144,7 +156,7 @@ fun ModulePager(
 @Composable
 private fun ModulePlaceholderMaterial(
     bottomInnerPadding: Dp,
-    onRowClick: (String) -> Unit,
+    onRowClick: (String, String) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -170,7 +182,7 @@ private fun ModulePlaceholderMaterial(
                 SegmentedColumn(
                     content = listOf({
                         SegmentedListItem(
-                            onClick = { onRowClick(entry.title) },
+                            onClick = { onRowClick(entry.id, entry.title) },
                             headlineContent = { Text(entry.title) },
                             supportingContent = { Text(entry.summary) },
                             leadingContent = {
@@ -194,7 +206,7 @@ private fun ModulePlaceholderMaterial(
 @Composable
 private fun ModulePlaceholderMiuix(
     bottomInnerPadding: Dp,
-    onRowClick: (String) -> Unit,
+    onRowClick: (String, String) -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
 
@@ -233,7 +245,7 @@ private fun ModulePlaceholderMiuix(
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = { onRowClick(entry.title) },
+                        onClick = { onRowClick(entry.id, entry.title) },
                     )
                 }
             }

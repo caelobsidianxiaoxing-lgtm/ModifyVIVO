@@ -45,6 +45,10 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
+    data class ModuleConfig(val moduleId: String, val title: String) : Route
+
+    @Parcelize
+    @Serializable
     data object About : Route
 
     @Parcelize

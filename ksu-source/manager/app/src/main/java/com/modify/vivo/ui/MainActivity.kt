@@ -79,6 +79,7 @@ import com.modify.vivo.ui.screen.colorpalette.ColorPaletteScreen
 import com.modify.vivo.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.modify.vivo.ui.screen.flash.FlashScreen
 import com.modify.vivo.ui.screen.home.HomePager
+import com.modify.vivo.ui.screen.module.ModuleConfigScreen
 import com.modify.vivo.ui.screen.module.ModuleDetailPlaceholderScreen
 import com.modify.vivo.ui.screen.module.ModulePager
 import com.modify.vivo.ui.screen.modulerepo.ModuleRepoDetailScreen
@@ -241,6 +242,7 @@ class MainActivity : ComponentActivity() {
                             entry<Route.TemplateEditor>(swipeDismiss = swipeDismiss) { key -> TemplateEditorScreen(key.template, key.readOnly) }
                             entry<Route.AppProfile>(swipeDismiss = swipeDismiss) { key -> AppProfileScreen(key.uid) }
                             entry<Route.ModuleDetail>(swipeDismiss = swipeDismiss) { key -> ModuleDetailPlaceholderScreen(key.title) }
+                            entry<Route.ModuleConfig>(swipeDismiss = swipeDismiss) { key -> ModuleConfigScreen(key.moduleId, key.title) }
                             entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen() }
                             entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key -> ModuleRepoDetailScreen(key.module) }
                             entry<Route.Flash>(swipeDismiss = if (flashBackEnabled) swipeDismiss else NavSwipeDirection.None) { key ->
