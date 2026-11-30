@@ -98,7 +98,7 @@ internal fun badgeFor(index: Int, state: NavigationBadgeState): NavBadge? = when
         else -> null
     }
 
-    BottomBarDestination.SuperUser.ordinal ->
+    BottomBarDestination.More.ordinal ->
         state.superuserCount.takeIf { it > 0 }?.let { NavBadge(it, BadgeTone.Accent) }
 
     else -> null
