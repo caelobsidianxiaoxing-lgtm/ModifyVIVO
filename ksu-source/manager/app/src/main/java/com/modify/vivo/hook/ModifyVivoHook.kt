@@ -2,6 +2,8 @@ package com.modify.vivo.hook
 
 import android.content.Context
 import android.os.Process
+import com.modify.vivo.mod.ModLog
+import com.modify.vivo.mod.ModuleRegistry
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.io.File
@@ -9,15 +11,22 @@ import java.io.File
 /**
  * LSPosed / LSPatch 模块入口。
  *
- * 只做一件事：当框架真的把模块注入到 ModifyVIVO 自己的进程时，
- * 写一个带当前 pid 的标记文件。App 内的检测器只有在 pid 对得上时
- * 才认为“LSP 已注入”，因此未启用模块时不会再误报。
+ * 1. 被注入到 ModifyVIVO 自身进程时，写 pid 标记，供 App 内检测“LSP 已注入”。
+ * 2. 按进程分发到各个 FeatureModule，每个功能一个模块、各自安装 Hook，
+ *    单个模块失败不会影响其他模块（见 ModuleRegistry）。
  */
 class ModifyVivoHook : IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName != TARGET_PACKAGE) return
-        runCatching { writeInjectionMarker() }
+        if (lpparam.packageName == TARGET_PACKAGE) {
+            runCatching { writeInjectionMarker() }
+        }
+
+        runCatching {
+            ModuleRegistry.installFor(lpparam.packageName)
+        }.onFailure {
+            ModLog.e("模块调度失败: ${lpparam.packageName}", it)
+        }
     }
 
     private fun writeInjectionMarker() {
