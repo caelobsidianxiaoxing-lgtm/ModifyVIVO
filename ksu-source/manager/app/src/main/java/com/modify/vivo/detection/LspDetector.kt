@@ -1,65 +1,79 @@
 package com.modify.vivo.detection
 
-import android.os.Build
-import java.io.File
+import android.util.Log
+import com.modify.vivo.ksuApp
+import com.modify.vivo.ui.util.getRootShell
+import com.topjohnwu.superuser.ShellUtils
 
 /**
  * LSP 框架检测工具类
- * 检测 LSPosed 或其他 Xposed 框架是否已安装和激活
+ *
+ * 同时兼容 LSPosed 的两种安装方式：
+ *  - Zygisk 版（/data/adb/modules/zygisk_lsposed）
+ *  - Riru 版（/data/adb/modules/riru_lsposed）
+ * 并额外检测 LSPosed 管理器 App，即使应用暂时拿不到 root 也能判断“已安装”。
  */
 object LspDetector {
-    
+    private const val TAG = "LspDetector"
+
+    private val MANAGER_PACKAGES = listOf(
+        "org.lsposed.manager",
+        "com.lsposed.manager",
+        "org.lsposed.lspatch",
+    )
+
+    private val INSTALL_DIRS = listOf(
+        "/data/adb/lspd",
+        "/data/adb/lsposed",
+        "/data/adb/modules/zygisk_lsposed",
+        "/data/adb/modules/riru_lsposed",
+        "/data/adb/modules/lsposed",
+    )
+
     /**
-     * 检查 LSPosed 文件是否存在（已安装）
+     * 框架是否已安装：优先用 root 检查安装目录，拿不到 root 时退化为检测管理器 App
      */
     fun isLspFrameworkInstalled(): Boolean {
-        return try {
-            // 检查 LSPosed 标准安装目录
-            val lsposedDir = File("/data/adb/lsposed")
-            lsposedDir.exists() && lsposedDir.isDirectory
-        } catch (e: Exception) {
-            false
+        val shell = runCatching { getRootShell() }.getOrNull()
+        if (shell != null) {
+            val cmd = INSTALL_DIRS.joinToString(" ") { "[ -d $it ] && echo YES" }
+            val out = runCatching {
+                ShellUtils.fastCmd(shell, "$cmd 2>/dev/null || true")
+            }.getOrDefault("")
+            if (out.contains("YES")) return true
         }
+        return isManagerInstalled()
     }
-    
+
     /**
-     * 检查 LSPosed 进程是否正在运行（已激活）
+     * lspd 守护进程是否正在运行
      */
     fun isLspFrameworkActive(): Boolean {
+        val shell = runCatching { getRootShell() }.getOrNull() ?: return false
+        val out = runCatching {
+            ShellUtils.fastCmd(shell, "ps -A 2>/dev/null | grep -q '[l]spd' && echo ACTIVE || true")
+        }.getOrDefault("")
+        return out.contains("ACTIVE")
+    }
+
+    private fun isManagerInstalled(): Boolean {
         return try {
-            val runtime = Runtime.getRuntime()
-            val process = runtime.exec("ps")
-            val reader = process.inputStream.bufferedReader()
-            val output = reader.use { it.readText() }
-            
-            // 检查关键进程
-            output.contains("lspd") || output.contains("zygote") && 
-            output.contains("xposed")
+            val pm = ksuApp.packageManager
+            MANAGER_PACKAGES.any { pkg ->
+                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+            }
         } catch (e: Exception) {
+            Log.w(TAG, "package check failed", e)
             false
         }
     }
-    
+
     /**
-     * 检查 Xposed API 是否可用
-     * 注意：这个检查会尝试加载 Xposed API，可能导致异常
-     */
-    fun isXposedApiAvailable(): Boolean {
-        return try {
-            Class.forName("de.robv.android.xposed.XposedBridge")
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-    
-    /**
-     * 综合判断 LSP 框架是否可用
-     * 返回值：
-     * - true: LSP 框架已安装且正在运行
-     * - false: LSP 框架未安装或未激活
+     * LSP 框架是否可用：已安装即视为可用（进程检测只是补充判断）
      */
     fun isLspAvailable(): Boolean {
-        return isLspFrameworkInstalled() && isLspFrameworkActive()
+        val installed = isLspFrameworkInstalled()
+        if (!installed) return false
+        return true
     }
 }
