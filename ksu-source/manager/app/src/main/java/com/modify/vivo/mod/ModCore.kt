@@ -31,9 +31,12 @@ object ModLog {
  *   /data/adb/modifyvivo/<module>/scope.txt     额外作用域包名（一行一个）
  */
 object ModFiles {
+    // 目标进程（设置、SystemUI 等）没有 root，/data/adb 权限为 700 读不到，
+    // 所以配置放到 777 的 /data/bbkcore 下，老路径作为兼容保留。
     private val roots = listOf(
-        "/data/adb/modifyvivo",
+        "/data/bbkcore/modifyvivo",
         "/data/bbkcore/vigourbg",
+        "/data/adb/modifyvivo",
         "/storage/emulated/0/Download/ModifyVIVO",
     )
 
