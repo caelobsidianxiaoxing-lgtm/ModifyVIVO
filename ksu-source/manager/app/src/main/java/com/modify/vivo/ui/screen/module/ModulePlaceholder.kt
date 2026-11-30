@@ -17,18 +17,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,25 +51,75 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
-/**
- * 模块页的第一版占位 UI：竖排、一行一个可点击条目，点进去是二级占位页。
- */
-private val placeholderIcons = listOf(
-    Icons.Filled.Extension,
-    Icons.Filled.Palette,
-    Icons.Filled.Security,
-    Icons.Filled.Tune,
-    Icons.Filled.Build,
-    Icons.Filled.Memory,
+private const val MODULE_PAGE_TITLE = "模块"
+
+private data class ModuleEntry(
+    val icon: ImageVector,
+    val title: String,
+    val summary: String,
 )
 
-private const val PLACEHOLDER_TITLE = "自定义文本"
-private const val PLACEHOLDER_SUMMARY = "这里是小字说明"
-private const val MODULE_PAGE_TITLE = "模块"
+private val moduleEntries = listOf(
+    ModuleEntry(
+        icon = Icons.Filled.Brush,
+        title = "背景自定义",
+        summary = "设置界面的背景与文字样式",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.SportsEsports,
+        title = "游戏侧边栏背景",
+        summary = "支持左右两侧独立调节透明度",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.Image,
+        title = "背景图与效果",
+        summary = "自由选择背景图片，支持顶部渐隐效果、整体透明度调节，或直接应用原图。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.AccountCircle,
+        title = "账号区文字与头像",
+        summary = "自定义顶部两行文字，以及左侧头像（上传后自动裁切为圆形）。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.TextFields,
+        title = "整个菜单文字更改",
+        summary = "全面修改界面文字，包含首页条目、子页面小字以及状态栏文字。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.Info,
+        title = "关于本机信息",
+        summary = "查看或修改本机的型号、处理器、内存、存储等硬件参数。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.CardGiftcard,
+        title = "系统卡片修改",
+        summary = "自定义“关于本机”顶部的图片，以及系统升级页的大卡片背景。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.Opacity,
+        title = "点击框透明度",
+        summary = "支持将一级界面与二三级界面的点击框透明度进行分开调节。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.Layers,
+        title = "超级卡包底图",
+        summary = "修改右下角划出的卡片面板背景，可通过指定资源名称来替换底图。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.Fingerprint,
+        title = "指纹弹窗背景",
+        summary = "自定义支付时出现的液态小弹窗背景图。",
+    ),
+    ModuleEntry(
+        icon = Icons.Filled.PhoneAndroid,
+        title = "电话拨号界面更改",
+        summary = "修改拨号键区与底部背景图，支持选图、调节透明度及设置圆角。",
+    ),
+)
 
 @Composable
 fun ModulePager(
@@ -74,12 +131,12 @@ fun ModulePager(
     when (LocalUiMode.current) {
         UiMode.Miuix -> ModulePlaceholderMiuix(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { navigator.push(Route.ModuleDetail(PLACEHOLDER_TITLE)) },
+            onRowClick = { title -> navigator.push(Route.ModuleDetail(title)) },
         )
 
         UiMode.Material -> ModulePlaceholderMaterial(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { navigator.push(Route.ModuleDetail(PLACEHOLDER_TITLE)) },
+            onRowClick = { title -> navigator.push(Route.ModuleDetail(title)) },
         )
     }
 }
@@ -87,7 +144,7 @@ fun ModulePager(
 @Composable
 private fun ModulePlaceholderMaterial(
     bottomInnerPadding: Dp,
-    onRowClick: () -> Unit,
+    onRowClick: (String) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -109,16 +166,18 @@ private fun ModulePlaceholderMaterial(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            placeholderIcons.forEach { icon ->
+            moduleEntries.forEach { entry ->
                 SegmentedColumn(
                     content = listOf({
                         SegmentedListItem(
-                            onClick = onRowClick,
-                            headlineContent = { Text(PLACEHOLDER_TITLE) },
-                            supportingContent = { Text(PLACEHOLDER_SUMMARY) },
-                            leadingContent = { androidx.compose.material3.Icon(icon, contentDescription = null) },
+                            onClick = { onRowClick(entry.title) },
+                            headlineContent = { Text(entry.title) },
+                            supportingContent = { Text(entry.summary) },
+                            leadingContent = {
+                                MaterialIcon(entry.icon, contentDescription = null)
+                            },
                             trailingContent = {
-                                androidx.compose.material3.Icon(
+                                MaterialIcon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                 )
@@ -135,16 +194,16 @@ private fun ModulePlaceholderMaterial(
 @Composable
 private fun ModulePlaceholderMiuix(
     bottomInnerPadding: Dp,
-    onRowClick: () -> Unit,
+    onRowClick: (String) -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
 
     Scaffold(
         topBar = {
-            SmallTopAppBar(
+            TopAppBar(
                 title = MODULE_PAGE_TITLE,
-                scrollBehavior = scrollBehavior,
                 color = colorScheme.surface,
+                scrollBehavior = scrollBehavior,
             )
         },
         contentWindowInsets = WindowInsets.systemBars
@@ -161,20 +220,20 @@ private fun ModulePlaceholderMiuix(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(12.dp))
-            placeholderIcons.forEach { icon ->
+            moduleEntries.forEach { entry ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ArrowPreference(
-                        title = PLACEHOLDER_TITLE,
-                        summary = PLACEHOLDER_SUMMARY,
+                        title = entry.title,
+                        summary = entry.summary,
                         startAction = {
                             MiuixIcon(
-                                imageVector = icon,
+                                imageVector = entry.icon,
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 6.dp),
                                 tint = colorScheme.onBackground,
                             )
                         },
-                        onClick = onRowClick,
+                        onClick = { onRowClick(entry.title) },
                     )
                 }
             }
