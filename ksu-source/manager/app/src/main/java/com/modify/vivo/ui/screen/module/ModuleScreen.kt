@@ -38,7 +38,7 @@ import com.modify.vivo.ui.viewmodel.ModuleViewModel
 import com.modify.vivo.ui.webui.WebUIActivity
 
 @Composable
-fun ModulePager(
+fun ModulePagerLegacy(
     bottomInnerPadding: Dp,
     isCurrentPage: Boolean = true,
 ) {
