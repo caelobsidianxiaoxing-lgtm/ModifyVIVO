@@ -61,7 +61,7 @@ data class HomeUiState(
      */
     val systemStatusLevel: SystemStatusLevel
         get() {
-            val hasRoot = ksuVersion != null
+            val hasRoot = isRootAvailable || ksuVersion != null
             val hasLsp = isLspAvailable
             
             return when {

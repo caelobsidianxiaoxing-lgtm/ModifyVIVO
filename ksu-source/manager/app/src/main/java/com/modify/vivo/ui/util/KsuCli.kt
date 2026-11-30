@@ -86,25 +86,39 @@ fun Uri.getFileName(context: Context): String? {
 fun createRootShell(globalMnt: Boolean = false): Shell {
     Shell.enableVerboseLogging = BuildConfig.DEBUG
     val builder = Shell.Builder.create()
-    return try {
-        if (globalMnt) {
-            builder.build(getKsuDaemonPath(), "debug", "su", "-g")
-        } else {
-            builder.build(getKsuDaemonPath(), "debug", "su")
-        }
+
+    // 只有真正拿到 root 的 shell 才算成功，否则继续尝试下一种方式。
+    fun tryBuild(vararg commands: String): Shell? = try {
+        val shell = builder.build(*commands)
+        if (shell.isRoot) shell else null
     } catch (e: Throwable) {
-        Log.w(TAG, "ksu failed: ", e)
-        try {
-            if (globalMnt) {
-                builder.build("su", "-mm")
-            } else {
-                builder.build("su")
-            }
-        } catch (e: Throwable) {
-            Log.e(TAG, "su failed: ", e)
-            builder.build("sh")
-        }
+        Log.w(TAG, "root shell failed: ${commands.firstOrNull()}", e)
+        null
     }
+
+    val ksudPath = getKsuDaemonPath()
+    val hasKsud = try {
+        java.io.File(ksudPath).exists()
+    } catch (_: Throwable) {
+        false
+    }
+
+    val candidates = buildList {
+        if (hasKsud) {
+            if (globalMnt) add(arrayOf(ksudPath, "debug", "su", "-g"))
+            else add(arrayOf(ksudPath, "debug", "su"))
+        }
+        if (globalMnt) add(arrayOf("/system/bin/su", "-mm"))
+        add(arrayOf("/system/bin/su"))
+        add(arrayOf("su"))
+    }
+
+    for (candidate in candidates) {
+        tryBuild(*candidate)?.let { return it }
+    }
+
+    Log.e(TAG, "no root shell available, falling back to sh")
+    return builder.build("sh")
 }
 
 fun execKsud(args: String, newShell: Boolean = false, globalMnt: Boolean = false): Boolean {

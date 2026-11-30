@@ -174,7 +174,7 @@ private fun TopBar(
 private fun StatusCard(
     state: HomeUiState,
 ) {
-    val hasRoot = state.ksuVersion != null
+    val hasRoot = state.isRootAvailable || state.ksuVersion != null
     val hasLsp = state.isLspAvailable
     val ready = hasRoot && hasLsp
 

@@ -128,7 +128,7 @@ private fun StatusCard(
     state: HomeUiState,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        val hasRoot = state.ksuVersion != null
+        val hasRoot = state.isRootAvailable || state.ksuVersion != null
         val hasLsp = state.isLspAvailable
         val statusLevel = state.systemStatusLevel
 
