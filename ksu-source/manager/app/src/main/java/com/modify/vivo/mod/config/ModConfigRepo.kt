@@ -18,6 +18,21 @@ object ModConfigRepo {
 
     private fun dirOf(module: String) = "$ROOT/$module"
 
+    /**
+     * 本地预览副本：目标进程需要 /data/bbkcore 下的文件，
+     * 但本应用（untrusted_app）读不到该目录，所以保存时在应用私有目录留一份给预览用。
+     */
+    private fun previewFile(module: String, name: String) =
+        File(ksuApp.filesDir, "previews/${module}_$name")
+
+    private fun keepPreview(module: String, name: String, source: File) {
+        runCatching {
+            val target = previewFile(module, name)
+            target.parentFile?.mkdirs()
+            source.copyTo(target, overwrite = true)
+        }
+    }
+
     suspend fun read(module: String, name: String): String = withContext(Dispatchers.IO) {
         runCatching {
             ShellUtils.fastCmd(getRootShell(), "cat '${dirOf(module)}/$name' 2>/dev/null")
@@ -45,6 +60,7 @@ object ModConfigRepo {
             ksuApp.contentResolver.openInputStream(uri)?.use { input ->
                 tmp.outputStream().use { output -> input.copyTo(output) }
             } ?: return@runCatching false
+            keepPreview(module, "bg.png", tmp)
             ShellUtils.fastCmd(
                 getRootShell(),
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
@@ -57,6 +73,7 @@ object ModConfigRepo {
 
     suspend fun delete(module: String, name: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            runCatching { previewFile(module, name).delete() }
             ShellUtils.fastCmd(getRootShell(), "rm -f '${dirOf(module)}/$name'")
             true
         }.getOrDefault(false)
@@ -96,6 +113,7 @@ object ModConfigRepo {
             src.recycle()
             processed.recycle()
 
+            keepPreview(module, "bg.png", tmp)
             ShellUtils.fastCmd(
                 getRootShell(),
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
@@ -107,13 +125,7 @@ object ModConfigRepo {
     }
 
     /** 直接读取已保存的背景图（目录 777 / 文件 644，本应用可读） */
-    suspend fun loadBackground(module: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = File(dirOf(module), "bg.png")
-            if (!file.isFile) return@runCatching null
-            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-        }.getOrNull()
-    }
+    suspend fun loadBackground(module: String): android.graphics.Bitmap? = loadImage(module, "bg.png")
 
     /** 预览相册里的原图（裁切前） */
     suspend fun previewUri(uri: Uri, maxSize: Int = 1080): android.graphics.Bitmap? =
@@ -157,6 +169,7 @@ object ModConfigRepo {
             if (square !== src) square.recycle()
             out.recycle()
 
+            keepPreview(module, "avatar.png", tmp)
             ShellUtils.fastCmd(
                 getRootShell(),
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/avatar.png' && " +
@@ -167,13 +180,7 @@ object ModConfigRepo {
         }.getOrDefault(false)
     }
 
-    suspend fun loadAvatar(module: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = File(dirOf(module), "avatar.png")
-            if (!file.isFile) return@runCatching null
-            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-        }.getOrNull()
-    }
+    suspend fun loadAvatar(module: String): android.graphics.Bitmap? = loadImage(module, "avatar.png")
 
     /** 通用命名图片保存：module 目录下的 name（如 card_a.png） */
     suspend fun saveImageAs(module: String, uri: Uri, name: String): Boolean =
@@ -183,6 +190,7 @@ object ModConfigRepo {
                 ksuApp.contentResolver.openInputStream(uri)?.use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }
                 } ?: return@runCatching false
+                keepPreview(module, name, tmp)
                 ShellUtils.fastCmd(
                     getRootShell(),
                     "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
@@ -196,6 +204,10 @@ object ModConfigRepo {
     suspend fun loadImage(module: String, name: String): android.graphics.Bitmap? =
         withContext(Dispatchers.IO) {
             runCatching {
+                val local = previewFile(module, name)
+                if (local.isFile) {
+                    android.graphics.BitmapFactory.decodeFile(local.absolutePath)?.let { return@runCatching it }
+                }
                 val file = File(dirOf(module), name)
                 if (!file.isFile) return@runCatching null
                 android.graphics.BitmapFactory.decodeFile(file.absolutePath)
