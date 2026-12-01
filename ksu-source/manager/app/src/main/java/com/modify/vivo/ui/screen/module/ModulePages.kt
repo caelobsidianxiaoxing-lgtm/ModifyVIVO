@@ -207,7 +207,7 @@ fun BackgroundPageContent(moduleId: String) {
                     if (source == null) {
                         status = "请先选择一张图片"
                     } else {
-                        val ok = ModConfigRepo.applyBackgroundFromSource(
+                        var ok = ModConfigRepo.applyBackgroundFromSource(
                             moduleId, offset, mode, alpha.toInt(),
                         )
                         ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
