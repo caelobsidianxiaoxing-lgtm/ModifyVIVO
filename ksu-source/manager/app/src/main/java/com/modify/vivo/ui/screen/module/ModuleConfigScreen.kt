@@ -186,7 +186,7 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
     fun saveMappings() {
         scope.launch {
             var ok = true
-            fun write(list: List<MappingRow>, name: String) {
+            suspend fun write(list: List<MappingRow>, name: String) {
                 val content = list.joinToString("\n") { "${it.key}==>${it.value}" }
                 ok = ModConfigRepo.write(moduleId, name, content) && ok
             }

@@ -7,7 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import kotlin.math.max
-import kotlin.math.rint
+import kotlin.math.roundToInt
 
 /**
  * 参考橘子7的 ImageProcessor：
@@ -42,13 +42,13 @@ object ImageProcessor {
         val ch: Int
         if (srcAsp > target) {
             ch = sh
-            cw = max(1, rint(sh * target).toInt())
+            cw = max(1, (sh * target).roundToInt())
         } else {
             cw = sw
-            ch = max(1, rint(sw / target).toInt())
+            ch = max(1, (sw / target).roundToInt())
         }
         val cx = (sw - cw) / 2
-        val cy = rint((sh - ch) * offset.coerceIn(0f, 1f)).toInt()
+        val cy = ((sh - ch) * offset.coerceIn(0f, 1f)).roundToInt()
 
         val cropped = runCatching { Bitmap.createBitmap(src, cx, cy, cw, ch) }.getOrElse { src }
 
