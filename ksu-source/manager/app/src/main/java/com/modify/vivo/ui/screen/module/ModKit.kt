@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -193,17 +194,11 @@ fun modTextFieldRow(
 fun modPreview(
     bitmap: Bitmap?,
     aspect: Float = 0.5f,
-    emptyText: String = "未选择",
+    emptyText: String = "",
 ) {
-    // 没有图片时不占大头，只在选好图后展开预览
-    if (bitmap == null) {
-        Text(
-            text = emptyText,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
-        )
-        return
-    }
+    // 没有选图就完全不渲染：不占位置，也不显示占位文字
+    if (bitmap == null) return
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -220,6 +215,24 @@ fun modPreview(
     }
 }
 
+/** 圆形头像预览 */
+@Composable
+fun modAvatarPreview(bitmap: Bitmap?, size: androidx.compose.ui.unit.Dp = 96.dp) {
+    if (bitmap == null) return
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(androidx.compose.foundation.shape.CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "头像预览",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
 @Composable
 fun modApplyBar(
     applyText: String = "应用",
