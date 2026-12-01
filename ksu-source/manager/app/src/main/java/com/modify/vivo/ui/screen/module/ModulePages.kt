@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -28,7 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.modify.vivo.ksuApp
 import com.modify.vivo.mod.config.ImageProcessor
 import com.modify.vivo.mod.config.ModConfigRepo
@@ -80,7 +84,7 @@ private fun rememberImage(moduleId: String, name: String): Pair<Bitmap?, () -> U
 @Composable
 fun BackgroundPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
-    val (bitmap, reload) = rememberImage(moduleId, "bg.png")
+    val (source, reloadSource) = rememberImage(moduleId, "src.png")
     var status by remember { mutableStateOf("") }
     var mode by remember { mutableIntStateOf(UiPrefs.int(moduleId, "mode", 0)) }
     var offset by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "offset", 0.5f)) }
@@ -88,32 +92,41 @@ fun BackgroundPageContent(moduleId: String) {
     var level1 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level1", 30f)) }
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
+    // 预览实时套用：效果 + 纵向位置 + 整体透明度
+    val preview = remember(source, mode, offset, alpha) {
+        source?.let {
+            ImageProcessor.process(it, 720, 1440, offset, mode, alpha.toInt())
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            val ok = ModConfigRepo.saveProcessedBackground(moduleId, uri, offset, mode, alpha.toInt())
-            reload()
-            status = if (ok) "已选择，点「应用」生效" else "图片保存失败"
+            status = if (ModConfigRepo.saveSource(moduleId, uri)) "已选择，效果会实时预览" else "图片保存失败"
+            reloadSource()
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val hasImage = bitmap != null
+        val hasImage = source != null
 
-        // 只有选过图才展开预览，没图时不占位置
-        if (bitmap != null) {
+        if (hasImage) {
             modHeader("预览")
-            modPreview(bitmap, 0.5f)
+            modPreview(preview, 0.5f)
         }
 
         modActionRow(
             title = if (hasImage) "更换背景图片" else "选择背景图片",
-            summary = if (hasImage) "已设置背景图，自动裁切为屏幕比例" else "选一张图，自动裁切为屏幕比例",
+            summary = if (hasImage) "已设置原图，自动裁切为屏幕比例" else "选一张图，自动裁切为屏幕比例",
             onClick = { picker.launch("image/*") },
         )
 
         if (hasImage) {
             modActionRow("清除背景图", "删除当前背景", {
-                scope.launch { ModConfigRepo.delete(moduleId, "bg.png"); reload() }
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "src.png")
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                    reloadSource()
+                }
             })
 
             modHeader("图片效果")
@@ -162,6 +175,12 @@ fun BackgroundPageContent(moduleId: String) {
                 onValueChange = { level2 = it },
                 onValueChangeFinished = { UiPrefs.put(moduleId, "level2", level2) },
             )
+
+            modHeader("卡片效果预览")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                framePreview("一级", level1 / 100f)
+                framePreview("二 / 三级", level2 / 100f)
+            }
         }
 
         modHeader("背景覆盖范围")
@@ -182,7 +201,21 @@ fun BackgroundPageContent(moduleId: String) {
         }
 
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            applyText = "应用背景",
+            onApply = {
+                scope.launch {
+                    if (source == null) {
+                        status = "请先选择一张图片"
+                    } else {
+                        val ok = ModConfigRepo.applyBackgroundFromSource(
+                            moduleId, offset, mode, alpha.toInt(),
+                        )
+                        ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
+                        ModConfigRepo.write(moduleId, "click_alpha.txt", "$level1\n$level2")
+                        status = if (ok) "已应用（需要重启目标应用）" else "应用失败（检查 root）"
+                    }
+                }
+            },
             onReset = {
                 mode = 0; offset = 0.5f; alpha = 0f; level1 = 30f; level2 = 30f
                 UiPrefs.put(moduleId, "mode", 0)
@@ -368,6 +401,7 @@ private val baseMenuGroups: List<Pair<String, List<Pair<String, String>>>> = lis
 
 @Composable
 fun MenuTextPageContent(moduleId: String) {
+    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
     var topTitle by remember { mutableStateOf(UiPrefs.str(moduleId, "top_title", "设置")) }
     var searchHint by remember { mutableStateOf(UiPrefs.str(moduleId, "search_hint", "搜索设置项")) }
@@ -429,10 +463,23 @@ fun MenuTextPageContent(moduleId: String) {
             onValueChangeFinished = { UiPrefs.put(moduleId, "text_opacity", opacity) },
         )
 
+        modHeader("文字效果预览")
+        Column(modifier = Modifier.padding(8.dp)) {
+            Text("设置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.alpha(opacity / 100f))
+            Text("WLAN", fontSize = 15.sp, modifier = Modifier.alpha(opacity / 100f))
+        }
+
         modApplyBar(
             applyText = "应用",
             resetText = "全部恢复",
             onApply = {
+                val lines = mutableListOf<String>()
+                overrides.forEach { (k, v) -> if (v.isNotBlank()) lines.add("$k==>$v") }
+                if (topTitle.isNotBlank() && topTitle != "设置") lines.add("设置==>$topTitle")
+                if (searchHint.isNotBlank() && searchHint != "搜索设置项") {
+                    lines.add("搜索设置项==>$searchHint")
+                }
                 UiPrefs.put(
                     moduleId,
                     "menu_map",
@@ -441,7 +488,11 @@ fun MenuTextPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "top_title", topTitle)
                 UiPrefs.put(moduleId, "search_hint", searchHint)
                 UiPrefs.put(moduleId, "text_opacity", opacity)
-                status = "已保存（UI 预览阶段，未注入）"
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "texts.txt", lines.joinToString("\n"))
+                    ModConfigRepo.write(moduleId, "text_alpha.txt", opacity.toInt().toString())
+                }
+                status = "已应用：重启设置后生效"
             },
             onReset = {
                 overrides.clear()
@@ -602,7 +653,7 @@ fun FingerprintPageContent(moduleId: String) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("支付时那个液态小弹窗的背景图")
-        modPreview(bitmap, 1f, "未选择")
+        modPreview(bitmap, 1f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "选一张图作为指纹验证弹窗背景", { picker.launch("image/*") })
         modChoiceRow("圆角", listOf("直角", "小圆角", "中圆角", "大圆角"), radius) {
             radius = it
@@ -643,7 +694,7 @@ fun DialpadPageContent(moduleId: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("应用后重新打开电话即可看到（号码/数字由系统绘制，位置不变）")
         modHeader("拨号键区")
-        modPreview(keypad, 0.9f, "未选择")
+        modPreview(keypad, 0.9f, alpha = alpha / 100f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "1-9 面板底图", { pickerKeypad.launch("image/*") })
         modSliderRow(
             title = "透明度",
@@ -659,7 +710,7 @@ fun DialpadPageContent(moduleId: String) {
         }
 
         modHeader("拨号底部背景")
-        modPreview(bottom, 3f, "未选择")
+        modPreview(bottom, 3f)
         modActionRow("选择图片", "「愿得一人心」按钮下面那块白底", { pickerBottom.launch("image/*") })
 
         modApplyBar(
@@ -791,7 +842,7 @@ fun GameSidebarPageContent(moduleId: String) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modHeader("左侧")
-        modPreview(left, 0.6f, "未选择")
+        modPreview(left, 0.6f, alpha = leftAlpha / 100f)
         modActionRow("选择左侧图片", "", { pickLeft.launch("image/*") })
         modSliderRow(
             title = "左侧透明度",
@@ -803,7 +854,7 @@ fun GameSidebarPageContent(moduleId: String) {
         )
 
         modHeader("右侧")
-        modPreview(right, 0.6f, "未选择")
+        modPreview(right, 0.6f, alpha = rightAlpha / 100f)
         modActionRow("选择右侧图片", "", { pickRight.launch("image/*") })
         modSliderRow(
             title = "右侧透明度",
@@ -819,5 +870,15 @@ fun GameSidebarPageContent(moduleId: String) {
             onReset = { status = "已恢复默认" },
         )
         if (status.isNotEmpty()) modNote(status)
+    }
+}
+
+@Composable
+private fun framePreview(label: String, alpha: Float) {
+    Card(modifier = Modifier.alpha(alpha.coerceIn(0f, 1f))) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(label, fontSize = 13.sp)
+            Text("点击卡片区域", fontSize = 12.sp)
+        }
     }
 }

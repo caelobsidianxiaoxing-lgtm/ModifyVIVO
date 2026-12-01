@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -195,6 +196,8 @@ fun modPreview(
     bitmap: Bitmap?,
     aspect: Float = 0.5f,
     emptyText: String = "",
+    alpha: Float = 1f,
+    cornerRadius: androidx.compose.ui.unit.Dp = 16.dp,
 ) {
     // 没有选图就完全不渲染：不占位置，也不显示占位文字
     if (bitmap == null) return
@@ -203,7 +206,8 @@ fun modPreview(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspect)
-            .clip(RoundedCornerShape(16.dp)),
+            .clip(RoundedCornerShape(cornerRadius))
+            .then(Modifier.alpha(alpha.coerceIn(0f, 1f))),
         contentAlignment = Alignment.Center,
     ) {
         Image(

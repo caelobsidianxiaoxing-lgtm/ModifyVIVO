@@ -60,6 +60,34 @@ object TextMapHook {
                 callback,
             )
         }
+
+        // 文字透明度：text_alpha.txt（0-100）
+        val alphaCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val tv = param.thisObject as? TextView ?: return
+                val percent = ModFiles.readInt(module, "text_alpha.txt") ?: return
+                if (percent >= 100) return
+                runCatching {
+                    val color = tv.currentTextColor
+                    tv.setTextColor(
+                        android.graphics.Color.argb(
+                            (percent.coerceIn(0, 100) * 255 / 100),
+                            android.graphics.Color.red(color),
+                            android.graphics.Color.green(color),
+                            android.graphics.Color.blue(color),
+                        )
+                    )
+                }
+            }
+        }
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                TextView::class.java,
+                "setText",
+                CharSequence::class.java,
+                alphaCallback,
+            )
+        }
     }
 
     private fun mapFor(module: String): Map<String, String> {

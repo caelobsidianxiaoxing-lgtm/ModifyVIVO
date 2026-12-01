@@ -235,4 +235,70 @@ object ModConfigRepo {
                 bitmap
             }.getOrNull()
         }
+
+    /** 保存原图（未加工），供预览实时套用效果；最大宽度限制避免占用过大 */
+    suspend fun saveSource(module: String, uri: Uri, maxWidth: Int = 1440): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ksuApp.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                }
+                var sample = 1
+                while (options.outWidth / sample > maxWidth) sample *= 2
+
+                val src = ksuApp.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(
+                        it, null,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+                    )
+                } ?: return@runCatching false
+
+                val tmp = File(ksuApp.cacheDir, "modifyvivo_src_${module}.png")
+                tmp.outputStream().use { src.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                src.recycle()
+
+                keepPreview(module, "src.png", tmp)
+                ShellUtils.fastCmd(
+                    getRootShell(),
+                    "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/src.png' && " +
+                        "chmod 644 '${dirOf(module)}/src.png'"
+                )
+                tmp.delete()
+                true
+            }.getOrDefault(false)
+        }
+
+    /** 用已保存的原图 + 当前参数生成最终背景 bg.png */
+    suspend fun applyBackgroundFromSource(
+        module: String,
+        offset: Float,
+        mode: Int,
+        alphaPct: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = loadImage(module, "src.png") ?: return@runCatching false
+            val metrics = ksuApp.resources.displayMetrics
+            val out = ImageProcessor.process(
+                src,
+                metrics.widthPixels.coerceAtLeast(1),
+                metrics.heightPixels.coerceAtLeast(1),
+                offset, mode, alphaPct,
+            ) ?: return@runCatching false
+
+            val tmp = File(ksuApp.cacheDir, "modifyvivo_bg_${module}.png")
+            tmp.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            src.recycle()
+            out.recycle()
+
+            keepPreview(module, "bg.png", tmp)
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
+                    "chmod 644 '${dirOf(module)}/bg.png'"
+            )
+            tmp.delete()
+            true
+        }.getOrDefault(false)
+    }
 }
