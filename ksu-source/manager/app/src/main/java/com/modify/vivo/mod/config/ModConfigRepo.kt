@@ -208,9 +208,19 @@ object ModConfigRepo {
                 if (local.isFile) {
                     android.graphics.BitmapFactory.decodeFile(local.absolutePath)?.let { return@runCatching it }
                 }
-                val file = File(dirOf(module), name)
-                if (!file.isFile) return@runCatching null
-                android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                // 老图片没有本地副本时，用 root 拷贝一份到缓存再读（app 自己读不了 /data/bbkcore）
+                val cacheCopy = File(ksuApp.cacheDir, "pv_${module}_${name.replace('/', '_')}")
+                val uid = android.os.Process.myUid()
+                ShellUtils.fastCmd(
+                    getRootShell(),
+                    "cat '${dirOf(module)}/$name' > '${cacheCopy.absolutePath}' 2>/dev/null && " +
+                        "chown $uid:$uid '${cacheCopy.absolutePath}'"
+                )
+                val bitmap = if (cacheCopy.isFile) {
+                    android.graphics.BitmapFactory.decodeFile(cacheCopy.absolutePath)
+                } else null
+                runCatching { cacheCopy.delete() }
+                bitmap
             }.getOrNull()
         }
 }
