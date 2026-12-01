@@ -104,18 +104,6 @@ fun MorePager(
             summary = "外观、日志与重启选项",
             onClick = { mainState.animateToPage(3) },
         ),
-        MoreRowData(
-            icon = Icons.Filled.Tune,
-            title = "自定义设置",
-            summary = "背景、文字、图标与透明度",
-            onClick = { navigator.push(Route.Customize) },
-        ),
-        MoreRowData(
-            icon = Icons.Filled.Security,
-            title = "超级用户",
-            summary = "查看与管理 Root 授权",
-            onClick = { navigator.push(Route.SuperUserPage) },
-        ),
     )
 
     val content: @Composable () -> Unit = {

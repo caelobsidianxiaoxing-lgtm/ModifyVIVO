@@ -301,4 +301,39 @@ object ModConfigRepo {
             true
         }.getOrDefault(false)
     }
+
+    /** 按目标比例自动中心裁切后保存（用于卡片、侧边栏等固定比例素材） */
+    suspend fun saveCroppedImage(
+        module: String,
+        uri: Uri,
+        name: String,
+        aspectW: Float,
+        aspectH: Float,
+        baseWidth: Int = 1440,
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = ksuApp.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it)
+            } ?: return@runCatching false
+
+            val outW = baseWidth
+            val outH = (baseWidth * aspectH / aspectW).toInt().coerceAtLeast(1)
+            val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
+                ?: return@runCatching false
+
+            val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
+            tmp.outputStream().use { processed.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            src.recycle()
+            processed.recycle()
+
+            keepPreview(module, name, tmp)
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
+                    "chmod 644 '${dirOf(module)}/$name'"
+            )
+            tmp.delete()
+            true
+        }.getOrDefault(false)
+    }
 }

@@ -81,7 +81,6 @@ import com.modify.vivo.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.modify.vivo.ui.screen.flash.FlashScreen
 import com.modify.vivo.ui.screen.home.HomePager
 import com.modify.vivo.ui.screen.module.ModuleConfigScreen
-import com.modify.vivo.ui.screen.more.CustomizeScreen
 import com.modify.vivo.ui.screen.more.MorePager
 import com.modify.vivo.ui.screen.module.ModuleDetailPlaceholderScreen
 import com.modify.vivo.ui.screen.module.ModulePager
@@ -239,8 +238,6 @@ class MainActivity : ComponentActivity() {
                             }) {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
-                            entry<Route.Customize>(swipeDismiss = swipeDismiss) { CustomizeScreen() }
-                            entry<Route.SuperUserPage>(swipeDismiss = swipeDismiss) { SuperUserPager(navigator, 0.dp, true) }
                             entry<Route.Sulog>(swipeDismiss = swipeDismiss) { SulogScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
                             entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }

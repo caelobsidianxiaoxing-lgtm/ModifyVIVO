@@ -133,7 +133,7 @@ fun BackgroundPageContent(moduleId: String) {
             })
 
             modHeader("图片效果")
-            modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明"), mode) {
+            modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明", "顶部渐变(深色)"), mode) {
                 mode = it
                 UiPrefs.put(moduleId, "mode", it)
             }
@@ -262,7 +262,7 @@ fun BackgroundEffectPageContent(moduleId: String) {
         modActionRow("选择图片", "选一张图，选效果，预览后点应用", { picker.launch("image/*") })
 
         modHeader("图片效果")
-        modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明"), mode) {
+        modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明", "顶部渐变(深色)"), mode) {
             mode = it
             UiPrefs.put(moduleId, "mode", it)
         }
@@ -351,7 +351,13 @@ fun AccountPageContent(moduleId: String) {
         }
 
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            onApply = {
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "account_title.txt", title)
+                    ModConfigRepo.write(moduleId, "summary_ex.txt", subtitle)
+                }
+                status = "已应用，重启设置后生效"
+            },
             resetText = "清除文字",
             onReset = {
                 title = ""; subtitle = ""
@@ -506,6 +512,10 @@ fun MenuTextPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "top_title", "设置")
                 UiPrefs.put(moduleId, "search_hint", "搜索设置项")
                 UiPrefs.put(moduleId, "text_opacity", 100f)
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "texts.txt", "")
+                    ModConfigRepo.write(moduleId, "text_alpha.txt", "100")
+                }
                 status = "已全部恢复"
             },
         )
@@ -516,9 +526,24 @@ fun MenuTextPageContent(moduleId: String) {
         // 跟随系统深色模式：Miuix 主题下没有 MaterialTheme，这里显式套一层配色，避免弹窗死白
         val dark = androidx.compose.foundation.isSystemInDarkTheme()
         val scheme = if (dark) {
-            androidx.compose.material3.darkColorScheme()
+            androidx.compose.material3.darkColorScheme(
+                primary = androidx.compose.ui.graphics.Color(0xFFE6E6E6),
+                onPrimary = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
+                background = androidx.compose.ui.graphics.Color(0xFF141414),
+                onBackground = androidx.compose.ui.graphics.Color(0xFFEDEDED),
+                surface = androidx.compose.ui.graphics.Color(0xFF1F1F1F),
+                onSurface = androidx.compose.ui.graphics.Color(0xFFEDEDED),
+                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF2A2A2A),
+                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFBDBDBD),
+                outline = androidx.compose.ui.graphics.Color(0xFF5A5A5A),
+            )
         } else {
-            androidx.compose.material3.lightColorScheme()
+            androidx.compose.material3.lightColorScheme(
+                primary = androidx.compose.ui.graphics.Color(0xFF2F6FED),
+                surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                onSurface = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
+                outline = androidx.compose.ui.graphics.Color(0xFFC4C4C4),
+            )
         }
         androidx.compose.material3.MaterialTheme(colorScheme = scheme) {
         AlertDialog(
@@ -602,13 +627,13 @@ fun SystemCardPageContent(moduleId: String) {
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "card_a.png")) "卡片 A 已选择" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f)) "卡片 A 已选择（已裁切）" else "保存失败"
             reloadA()
         }
     }
     val pickerB = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "card_b.png")) "卡片 B 已选择" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 780f)) "卡片 B 已选择（已裁切）" else "保存失败"
             reloadB()
         }
     }
@@ -735,6 +760,16 @@ fun DialpadPageContent(moduleId: String) {
         modPreview(bottom, 3f)
         modActionRow("选择图片", "电话 1 / 电话 2 按钮下的那块白板", { pickerBottom.launch("image/*") })
 
+        modActionRow("恢复默认图片", "删除键区与底部自定义图", {
+            scope.launch {
+                ModConfigRepo.delete(moduleId, "keypad.png")
+                ModConfigRepo.delete(moduleId, "bottom.png")
+                reloadKeypad()
+                reloadBottom()
+                status = "已恢复默认图片"
+            }
+        })
+
         modApplyBar(
             onApply = { status = "已保存（UI 预览阶段，未注入）" },
             onReset = { status = "已恢复默认" },
@@ -745,7 +780,7 @@ fun DialpadPageContent(moduleId: String) {
 
 // ---------------------------------------------------------------- 超级卡包底图
 
-private val cardSlots = listOf("支付卡", "记忆卡", "暂存卡", "相机包")
+private val cardSlots = listOf("支付卡", "相机包")
 
 @Composable
 fun SuperCardPageContent(moduleId: String) {
@@ -851,13 +886,13 @@ fun GameSidebarPageContent(moduleId: String) {
 
     val pickLeft = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "left.png")) "左侧已选图" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "left.png", 6f, 10f)) "左侧已选图（已裁切）" else "保存失败"
             reloadLeft()
         }
     }
     val pickRight = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "right.png")) "右侧已选图" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "right.png", 6f, 10f)) "右侧已选图（已裁切）" else "保存失败"
             reloadRight()
         }
     }
@@ -866,6 +901,9 @@ fun GameSidebarPageContent(moduleId: String) {
         modHeader("左侧")
         modPreview(left, 0.6f, alpha = leftAlpha / 100f)
         modActionRow("选择左侧图片", "", { pickLeft.launch("image/*") })
+        modActionRow("删除左侧图片", "", {
+            scope.launch { ModConfigRepo.delete(moduleId, "left.png"); reloadLeft(); status = "已删除左侧图片" }
+        })
         modSliderRow(
             title = "左侧透明度",
             summary = "${leftAlpha.toInt()}%",
@@ -878,6 +916,9 @@ fun GameSidebarPageContent(moduleId: String) {
         modHeader("右侧")
         modPreview(right, 0.6f, alpha = rightAlpha / 100f)
         modActionRow("选择右侧图片", "", { pickRight.launch("image/*") })
+        modActionRow("删除右侧图片", "", {
+            scope.launch { ModConfigRepo.delete(moduleId, "right.png"); reloadRight(); status = "已删除右侧图片" }
+        })
         modSliderRow(
             title = "右侧透明度",
             summary = "${rightAlpha.toInt()}%",

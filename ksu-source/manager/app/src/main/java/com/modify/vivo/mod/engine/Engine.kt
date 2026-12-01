@@ -27,9 +27,9 @@ object Engine {
     @Volatile var windowBgEnabled: Boolean = false
     private var monitorsInstalled = false
 
-    private val textHandlers = ConcurrentHashMap<String, String>()   // resName -> module
-    private val iconHandlers = ConcurrentHashMap<String, String>()
-    private val alphaHandlers = ConcurrentHashMap<String, String>()
+    private val textHandlers = ConcurrentHashMap<String, MutableList<String>>()   // resName -> modules
+    private val iconHandlers = ConcurrentHashMap<String, MutableList<String>>()
+    private val alphaHandlers = ConcurrentHashMap<String, MutableList<String>>()
 
     private val textCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     private val iconCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
@@ -126,17 +126,13 @@ object Engine {
 
     private fun replaceIconByViewId(iv: ImageView) {
         val resName = ViewKit.idName(iv) ?: return
-        val module = iconHandlers[resName]
-            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
-            ?: return
+        val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         applyImage(iv, module, resName) { drawable -> iv.setImageDrawable(drawable) }
     }
 
     private fun replaceBackground(view: View, resId: Int) {
         val resName = ViewKit.resName(view, resId)?.substringAfterLast('/') ?: return
-        val module = iconHandlers[resName]
-            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
-            ?: return
+        val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         applyImage(view, module, resName) { drawable -> view.background = drawable }
     }
 
@@ -152,9 +148,23 @@ object Engine {
         }
     }
 
-    fun registerText(resName: String, module: String) { textHandlers[resName] = module }
-    fun registerIcon(resName: String, module: String) { iconHandlers[resName] = module }
-    fun registerAlpha(resName: String, module: String) { alphaHandlers[resName] = module }
+    fun registerText(resName: String, module: String) {
+        textHandlers.getOrPut(resName) { mutableListOf() }.add(module)
+    }
+
+    fun registerIcon(resName: String, module: String) {
+        iconHandlers.getOrPut(resName) { mutableListOf() }.add(module)
+    }
+
+    fun registerAlpha(resName: String, module: String) {
+        alphaHandlers.getOrPut(resName) { mutableListOf() }.add(module)
+    }
+
+    private fun candidates(map: Map<String, MutableList<String>>, resName: String): List<String> {
+        val direct = map[resName].orEmpty()
+        val fuzzy = map.entries.filter { resName.contains(it.key) }.flatMap { it.value }
+        return (direct + fuzzy).distinct()
+    }
 
     // ------------------------------------------------------------ 应用
 
@@ -178,19 +188,26 @@ object Engine {
 
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
-        val module = textHandlers[resName]
-            ?: textHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
-            ?: return null
-        val map = textMap(module)
-        if (map.isEmpty()) return null
-        val newText = map[original.toString()] ?: return null
-        if (newText.isEmpty()) return null
-        return newText
+        val modules = candidates(textHandlers, resName)
+        if (modules.isEmpty()) return null
+
+        // 1) 直接覆盖文件：<资源名>.txt
+        modules.forEach { module ->
+            val direct = ModFiles.readText(module, "$resName.txt")
+            if (!direct.isNullOrBlank()) return direct
+        }
+
+        // 2) 文本映射表
+        modules.forEach { module ->
+            val newText = textMap(module)[original.toString()]
+            if (!newText.isNullOrEmpty()) return newText
+        }
+        return null
     }
 
     private fun applyTextAlpha(tv: TextView) {
         val resName = ViewKit.idName(tv) ?: return
-        val module = textHandlers[resName] ?: return
+        val module = candidates(textHandlers, resName).firstOrNull() ?: return
         val alpha = ModFiles.readInt(module, "text_alpha.txt") ?: return
         if (alpha >= 100) return
         Guard.protect {
@@ -207,9 +224,7 @@ object Engine {
     private fun replaceIcon(iv: ImageView, resId: Int) {
         val resName = ViewKit.resName(iv, resId) ?: return
         Probe.logIcon(iv, resName)
-        val module = iconHandlers[resName]
-            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
-            ?: return
+        val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         val map = iconMap(module)
         val target = map[resName] ?: map[resName.substringAfterLast('/')] ?: resName.substringAfterLast('/')
         val file = AssetLocator.find(module, target)
@@ -226,7 +241,7 @@ object Engine {
 
     private fun applyAlpha(view: View) {
         val resName = ViewKit.idName(view) ?: return
-        val module = alphaHandlers[resName] ?: return
+        val module = candidates(alphaHandlers, resName).firstOrNull() ?: return
         val value = alphaMap(module)[resName]?.toIntOrNull() ?: return
         Guard.protect { view.alpha = value.coerceIn(0, 255) / 255f }
     }
@@ -361,6 +376,12 @@ object WindowBg {
         Guard.protect {
             Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
             activity.window.setBackgroundDrawable(drawable)
+            activity.window.decorView.post {
+                Guard.protect {
+                    activity.window.setBackgroundDrawable(drawable)
+                    activity.window.decorView.setBackground(drawable)
+                }
+            }
         }
     }
 }

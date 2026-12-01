@@ -19,6 +19,7 @@ object ImageProcessor {
     const val MODE_NONE = 0
     const val MODE_GRADIENT = 1
     const val MODE_ALPHA = 2
+    const val MODE_GRADIENT_DARK = 3
 
     private const val Y1 = 0.26f
     private const val Y2 = 0.62f
@@ -58,22 +59,24 @@ object ImageProcessor {
 
         // 3) 效果
         when (mode) {
-            MODE_GRADIENT -> applyGradient(out)
+            MODE_GRADIENT -> applyGradient(out, dark = false)
+            MODE_GRADIENT_DARK -> applyGradient(out, dark = true)
             MODE_ALPHA -> applyAlpha(out, alphaPct)
         }
         return out
     }
 
     /** 顶部 26% 纯白、26%~62% 渐隐，62% 以下原图 */
-    private fun applyGradient(bitmap: Bitmap) {
+    private fun applyGradient(bitmap: Bitmap, dark: Boolean) {
         val h = bitmap.height.toFloat()
         val canvas = Canvas(bitmap)
         val paint = Paint()
+        val solid = if (dark) Color.BLACK else Color.WHITE
         paint.shader = LinearGradient(
             0f, 0f, 0f, h,
             intArrayOf(
-                Color.WHITE,
-                Color.WHITE,
+                solid,
+                solid,
                 Color.TRANSPARENT,
                 Color.TRANSPARENT,
             ),
