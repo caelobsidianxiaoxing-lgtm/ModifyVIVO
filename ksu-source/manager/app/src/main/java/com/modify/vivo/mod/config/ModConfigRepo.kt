@@ -159,7 +159,18 @@ object ModConfigRepo {
             val x = (src.width - side) / 2
             val y = (src.height - side) / 2
             val square = android.graphics.Bitmap.createBitmap(src, x, y, side, side)
-            val out = android.graphics.Bitmap.createScaledBitmap(square, 512, 512, true)
+            val scaled = android.graphics.Bitmap.createScaledBitmap(square, 512, 512, true)
+
+            // 真正裁成圆形：圆外透明
+            val out = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.shader = android.graphics.BitmapShader(
+                scaled,
+                android.graphics.Shader.TileMode.CLAMP,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(256f, 256f, 256f, paint)
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_avatar_${module}.png")
             tmp.outputStream().use { stream ->
@@ -167,6 +178,7 @@ object ModConfigRepo {
             }
             src.recycle()
             if (square !== src) square.recycle()
+            if (scaled !== square) scaled.recycle()
             out.recycle()
 
             keepPreview(module, "avatar.png", tmp)

@@ -300,7 +300,7 @@ fun AccountPageContent(moduleId: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modHeader("账号区")
         modNote("顶部两行文字 · 左边头像（自动裁圆）")
-        modPreview(avatar, 1f, "未选择头像")
+        modAvatarPreview(avatar)
         modActionRow("选择头像", "选一张图，自动裁成圆形", { picker.launch("image/*") })
         modActionRow("恢复原头像", "删除自定义头像", {
             scope.launch { ModConfigRepo.delete(moduleId, "avatar.png"); reload() }
@@ -553,7 +553,7 @@ fun SystemCardPageContent(moduleId: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("两处都能单独换，应用后重进对应页面查看")
         modHeader("卡片 A · 关于本机顶部图")
-        modPreview(cardA, 1.78f, "未选择")
+        modPreview(cardA, 1440f / 810f)
         modActionRow("选择图片", "按顶部区域 1440×810 居中裁切", { pickerA.launch("image/*") })
         modSliderRow(
             title = "蔓延浓度",
@@ -568,7 +568,7 @@ fun SystemCardPageContent(moduleId: String) {
         })
 
         modHeader("卡片 B · 系统升级页大卡片")
-        modPreview(cardB, 1.2f, "未选择")
+        modPreview(cardB, 1242f / 780f)
         modActionRow("选择图片", "1242×780 圆角裁切", { pickerB.launch("image/*") })
         modActionRow("恢复原图", "删除自定义升级卡片", {
             scope.launch { ModConfigRepo.delete(moduleId, "card_b.png"); reloadB() }
@@ -695,7 +695,7 @@ fun SuperCardPageContent(moduleId: String) {
         cardSlots.forEachIndexed { index, label ->
             val (bitmap, reload) = rememberImage(moduleId, "card_${index}.png")
             modHeader(label)
-            modPreview(bitmap, 1.6f, "默认 · 点这里换图")
+            modPreview(bitmap, 1152f / 1864f)
             modActionRow(if (bitmap == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "", {
                 picking = index
                 picker.launch("image/*")
