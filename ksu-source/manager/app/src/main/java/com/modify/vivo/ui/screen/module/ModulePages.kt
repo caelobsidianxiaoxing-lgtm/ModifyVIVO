@@ -513,6 +513,14 @@ fun MenuTextPageContent(moduleId: String) {
     }
 
     editingKey?.let { key ->
+        // 跟随系统深色模式：Miuix 主题下没有 MaterialTheme，这里显式套一层配色，避免弹窗死白
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        val scheme = if (dark) {
+            androidx.compose.material3.darkColorScheme()
+        } else {
+            androidx.compose.material3.lightColorScheme()
+        }
+        androidx.compose.material3.MaterialTheme(colorScheme = scheme) {
         AlertDialog(
             onDismissRequest = { editingKey = null },
             title = { Text("修改「$key」") },
@@ -534,6 +542,7 @@ fun MenuTextPageContent(moduleId: String) {
                 TextButton(onClick = { editingKey = null }) { Text("取消") }
             },
         )
+        }
     }
 }
 
@@ -696,6 +705,16 @@ fun DialpadPageContent(moduleId: String) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("应用后重新打开电话即可看到（号码/数字由系统绘制，位置不变）")
+
+        var useCropped by remember { mutableStateOf(UiPrefs.bool(moduleId, "use_cropped_keypad", true)) }
+        modSwitchRow(
+            title = "默认使用裁剪后的拨号键区图片",
+            summary = "关闭后使用原图，不做裁切",
+            checked = useCropped,
+        ) {
+            useCropped = it
+            UiPrefs.put(moduleId, "use_cropped_keypad", it)
+        }
         modHeader("拨号键区")
         modPreview(keypad, 0.9f, alpha = alpha / 100f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "1-9 面板底图", { pickerKeypad.launch("image/*") })
@@ -714,7 +733,7 @@ fun DialpadPageContent(moduleId: String) {
 
         modHeader("拨号底部背景")
         modPreview(bottom, 3f)
-        modActionRow("选择图片", "「愿得一人心」按钮下面那块白底", { pickerBottom.launch("image/*") })
+        modActionRow("选择图片", "电话 1 / 电话 2 按钮下的那块白板", { pickerBottom.launch("image/*") })
 
         modApplyBar(
             onApply = { status = "已保存（UI 预览阶段，未注入）" },

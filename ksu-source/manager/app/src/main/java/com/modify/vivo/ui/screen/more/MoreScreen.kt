@@ -136,7 +136,7 @@ fun MorePager(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { row.onClick?.invoke() }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 MiuixIcon(
@@ -146,17 +146,22 @@ fun MorePager(
                                     modifier = Modifier.padding(end = 12.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(row.title, fontWeight = FontWeight.Medium)
-                                    Text(row.summary, fontSize = 13.sp)
+                                    Text(
+                                        text = row.title,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = row.summary,
+                                        fontSize = 13.sp,
+                                        color = colorScheme.onSurfaceVariantSummary,
+                                    )
                                 }
                                 MiuixIcon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = colorScheme.onBackground,
                                 )
-                            }
-                            if (index != rows.lastIndex) {
-                                HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
                             }
                         }
                     }
@@ -191,7 +196,7 @@ fun MorePager(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 MiuixIcon(
@@ -200,11 +205,12 @@ fun MorePager(
                                     tint = colorScheme.onBackground,
                                     modifier = Modifier.padding(end = 12.dp),
                                 )
-                                Text(title, modifier = Modifier.weight(1f))
-                                Text("待完成", fontSize = 13.sp)
-                            }
-                            if (index != pendingFeatures.lastIndex) {
-                                HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                                Text(
+                                    text = title,
+                                    modifier = Modifier.weight(1f),
+                                    color = colorScheme.onSurface,
+                                )
+                                Text("待完成", fontSize = 13.sp, color = colorScheme.onSurfaceVariantSummary)
                             }
                         }
                     }
@@ -306,7 +312,7 @@ fun CustomizeScreen() {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 MiuixIcon(icon, null, tint = colorScheme.onBackground)
@@ -317,9 +323,6 @@ fun CustomizeScreen() {
                                         .padding(start = 12.dp),
                                 )
                                 Text("待完成", fontSize = 13.sp)
-                            }
-                            if (index != rows.lastIndex) {
-                                HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
                             }
                         }
                     }
