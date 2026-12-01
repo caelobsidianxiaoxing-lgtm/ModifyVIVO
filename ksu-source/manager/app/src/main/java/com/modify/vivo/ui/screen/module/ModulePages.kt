@@ -85,6 +85,9 @@ private fun rememberImage(moduleId: String, name: String): Pair<Bitmap?, () -> U
 fun BackgroundPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (source, reloadSource) = rememberImage(moduleId, "src.png")
+    // 兼容只存过成品 bg.png 的情况：用它当预览底图
+    val (savedBg, _) = rememberImage(moduleId, "bg.png")
+    val base = source ?: savedBg
     var status by remember { mutableStateOf("") }
     var mode by remember { mutableIntStateOf(UiPrefs.int(moduleId, "mode", 0)) }
     var offset by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "offset", 0.5f)) }
@@ -93,8 +96,8 @@ fun BackgroundPageContent(moduleId: String) {
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
     // 预览实时套用：效果 + 纵向位置 + 整体透明度
-    val preview = remember(source, mode, offset, alpha) {
-        source?.let {
+    val preview = remember(base, mode, offset, alpha) {
+        base?.let {
             ImageProcessor.process(it, 720, 1440, offset, mode, alpha.toInt())
         }
     }
@@ -107,7 +110,7 @@ fun BackgroundPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val hasImage = source != null
+        val hasImage = base != null
 
         if (hasImage) {
             modHeader("预览")
@@ -204,7 +207,7 @@ fun BackgroundPageContent(moduleId: String) {
             applyText = "应用背景",
             onApply = {
                 scope.launch {
-                    if (source == null) {
+                    if (base == null) {
                         status = "请先选择一张图片"
                     } else {
                         var ok = ModConfigRepo.applyBackgroundFromSource(
