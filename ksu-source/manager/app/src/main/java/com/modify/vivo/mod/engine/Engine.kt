@@ -140,7 +140,7 @@ object Engine {
         applyImage(view, module, resName) { drawable -> view.background = drawable }
     }
 
-    private inline fun applyImage(view: View, module: String, key: String, set: (android.graphics.drawable.Drawable) -> Unit) {
+    private fun applyImage(view: View, module: String, key: String, set: (android.graphics.drawable.Drawable) -> Unit) {
         val map = iconMap(module)
         val target = map[key] ?: key
         val file = AssetLocator.find(module, target) ?: AssetLocator.find(module, "$target.png") ?: return
