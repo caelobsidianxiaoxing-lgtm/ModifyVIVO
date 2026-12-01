@@ -195,6 +195,15 @@ fun modPreview(
     aspect: Float = 0.5f,
     emptyText: String = "未选择",
 ) {
+    // 没有图片时不占大头，只在选好图后展开预览
+    if (bitmap == null) {
+        Text(
+            text = emptyText,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -202,16 +211,12 @@ fun modPreview(
             .clip(RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "预览",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(emptyText, fontSize = 13.sp)
-        }
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "预览",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
     }
 }
 

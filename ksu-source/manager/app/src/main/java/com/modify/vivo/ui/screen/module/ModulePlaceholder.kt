@@ -78,12 +78,6 @@ private val moduleEntries = listOf(
         summary = "支持左右两侧独立调节透明度",
     ),
     ModuleEntry(
-        id = "bg_effect",
-        icon = Icons.Filled.Image,
-        title = "背景图与效果",
-        summary = "自由选择背景图片，支持顶部渐隐效果、整体透明度调节，或直接应用原图。",
-    ),
-    ModuleEntry(
         id = "account",
         icon = Icons.Filled.AccountCircle,
         title = "账号区文字与头像",
@@ -92,8 +86,8 @@ private val moduleEntries = listOf(
     ModuleEntry(
         id = "menu_text",
         icon = Icons.Filled.TextFields,
-        title = "整个菜单文字更改",
-        summary = "全面修改界面文字，包含首页条目、子页面小字以及状态栏文字。",
+        title = "基础一级菜单文字",
+        summary = "设置首页一级菜单改名，另带文字透明度调节。",
     ),
     ModuleEntry(
         id = "device_info",
@@ -106,12 +100,6 @@ private val moduleEntries = listOf(
         icon = Icons.Filled.CardGiftcard,
         title = "系统卡片修改",
         summary = "自定义“关于本机”顶部的图片，以及系统升级页的大卡片背景。",
-    ),
-    ModuleEntry(
-        id = "click_alpha",
-        icon = Icons.Filled.Opacity,
-        title = "点击框透明度",
-        summary = "支持将一级界面与二三级界面的点击框透明度进行分开调节。",
     ),
     ModuleEntry(
         id = "super_card",

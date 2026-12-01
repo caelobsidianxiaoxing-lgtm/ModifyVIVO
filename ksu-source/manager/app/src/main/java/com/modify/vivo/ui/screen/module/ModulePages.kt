@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,31 +82,88 @@ fun BackgroundPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (bitmap, reload) = rememberImage(moduleId, "bg.png")
     var status by remember { mutableStateOf("") }
-    var alpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "alpha", 100f)) }
+    var mode by remember { mutableIntStateOf(UiPrefs.int(moduleId, "mode", 0)) }
+    var offset by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "offset", 0.5f)) }
+    var alpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "alpha", 0f)) }
+    var level1 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level1", 30f)) }
+    var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveProcessedBackground(moduleId, uri, 0.5f, ImageProcessor.MODE_NONE, 0)) {
-                reload(); "背景图已保存"
-            } else "保存失败"
+            val ok = ModConfigRepo.saveProcessedBackground(moduleId, uri, offset, mode, alpha.toInt())
+            reload()
+            status = if (ok) "已选择，点「应用」生效" else "图片保存失败"
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modHeader("预览")
-        modPreview(bitmap, 0.5f, "尚未选择背景图")
-        modActionRow("选择背景图片", "自动裁切为屏幕比例", { picker.launch("image/*") })
-        modActionRow("清除背景图", "删除当前背景", {
-            scope.launch { ModConfigRepo.delete(moduleId, "bg.png"); reload() }
-        })
-        modSliderRow(
-            title = "背景透明度",
-            summary = "${alpha.toInt()}%",
-            value = alpha,
-            range = 0f..100f,
-            onValueChange = { alpha = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
+        val hasImage = bitmap != null
+
+        // 只有选过图才展开预览，没图时不占位置
+        if (bitmap != null) {
+            modHeader("预览")
+            modPreview(bitmap, 0.5f)
+        }
+
+        modActionRow(
+            title = if (hasImage) "更换背景图片" else "选择背景图片",
+            summary = if (hasImage) "已设置背景图，自动裁切为屏幕比例" else "选一张图，自动裁切为屏幕比例",
+            onClick = { picker.launch("image/*") },
         )
+
+        if (hasImage) {
+            modActionRow("清除背景图", "删除当前背景", {
+                scope.launch { ModConfigRepo.delete(moduleId, "bg.png"); reload() }
+            })
+
+            modHeader("图片效果")
+            modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明"), mode) {
+                mode = it
+                UiPrefs.put(moduleId, "mode", it)
+            }
+
+            modSliderRow(
+                title = "纵向位置",
+                summary = when {
+                    offset < 0.34f -> "顶部 ${(offset * 100).toInt()}%"
+                    offset > 0.66f -> "底部 ${(offset * 100).toInt()}%"
+                    else -> "居中 ${(offset * 100).toInt()}%"
+                },
+                value = offset,
+                range = 0f..1f,
+                onValueChange = { offset = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "offset", offset) },
+            )
+
+            modSliderRow(
+                title = "整体透明度",
+                summary = "${alpha.toInt()}%",
+                value = alpha,
+                range = 0f..100f,
+                onValueChange = { alpha = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
+            )
+
+            modHeader("点击框透明度")
+            modNote("0 = 完全透明（只剩背景图） · 100 = 完全不透明")
+            modSliderRow(
+                title = "一级界面",
+                summary = "${level1.toInt()}%",
+                value = level1,
+                range = 0f..100f,
+                onValueChange = { level1 = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "level1", level1) },
+            )
+            modSliderRow(
+                title = "二级 / 三级界面",
+                summary = "${level2.toInt()}%",
+                value = level2,
+                range = 0f..100f,
+                onValueChange = { level2 = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "level2", level2) },
+            )
+        }
+
         modHeader("背景覆盖范围")
         listOf(
             "settings_home" to "设置首页",
@@ -114,7 +172,7 @@ fun BackgroundPageContent(moduleId: String) {
             "phone" to "电话",
             "sms" to "短信",
             "contacts" to "联系人",
-            "supercard" to "超级卡包",
+            "more_apps" to "更多系统应用",
         ).forEach { (key, label) ->
             var checked by remember { mutableStateOf(UiPrefs.bool(moduleId, key, true)) }
             modSwitchRow(label, "应用后该界面使用同一张背景", checked) {
@@ -122,11 +180,16 @@ fun BackgroundPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, key, it)
             }
         }
+
         modApplyBar(
             onApply = { status = "已保存（UI 预览阶段，未注入）" },
             onReset = {
-                alpha = 100f
-                UiPrefs.put(moduleId, "alpha", 100f)
+                mode = 0; offset = 0.5f; alpha = 0f; level1 = 30f; level2 = 30f
+                UiPrefs.put(moduleId, "mode", 0)
+                UiPrefs.put(moduleId, "offset", 0.5f)
+                UiPrefs.put(moduleId, "alpha", 0f)
+                UiPrefs.put(moduleId, "level1", 30f)
+                UiPrefs.put(moduleId, "level2", 30f)
                 status = "已恢复默认"
             },
         )
@@ -267,107 +330,155 @@ fun AccountPageContent(moduleId: String) {
 
 // ---------------------------------------------------------------- 整个菜单文字
 
+private val baseMenuGroups: List<Pair<String, List<Pair<String, String>>>> = listOf(
+    "第一组（网络与连接）" to listOf(
+        "飞行模式" to "",
+        "WLAN" to "",
+        "蓝牙" to "",
+        "双卡与移动网络" to "",
+        "更多连接" to "",
+    ),
+    "第二组（设备与显示）" to listOf(
+        "通知与状态栏" to "",
+        "声音与振动" to "",
+        "显示、亮度与护眼" to "",
+        "桌面、锁屏与壁纸" to "",
+    ),
+    "第三组（应用与安全）" to listOf(
+        "应用" to "",
+        "指纹、面部与密码" to "",
+        "安全" to "",
+        "隐私" to "",
+        "运存与存储" to "",
+        "电池" to "",
+    ),
+    "第四组（特色功能）" to listOf(
+        "蓝心智能" to "",
+        "游戏魔盒" to "",
+        "健康使用设备" to "",
+        "钱包与支付" to "",
+        "快捷与辅助" to "",
+    ),
+    "第五组（系统）" to listOf(
+        "系统管理与升级" to "右侧有红点",
+        "关于手机" to "",
+        "用户与账号" to "",
+    ),
+)
+
 @Composable
 fun MenuTextPageContent(moduleId: String) {
-    var tab by remember { mutableIntStateOf(0) }
-    var menuTitle by remember { mutableStateOf(UiPrefs.str(moduleId, "menu_title")) }
-    var searchHint by remember { mutableStateOf(UiPrefs.str(moduleId, "search_hint")) }
     var status by remember { mutableStateOf("") }
+    var topTitle by remember { mutableStateOf(UiPrefs.str(moduleId, "top_title", "设置")) }
+    var searchHint by remember { mutableStateOf(UiPrefs.str(moduleId, "search_hint", "搜索设置项")) }
+    var opacity by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "text_opacity", 100f)) }
 
-    val entries = remember { mutableStateListOf<Pair<String, String>>() }
+    val overrides = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(moduleId) {
-        entries.clear()
-        ModConfigRepo.read(moduleId, "texts.txt").lineSequence().forEach { line ->
-            val t = line.trim()
-            if (t.isEmpty() || !t.contains("==>")) return@forEach
-            val i = t.indexOf("==>")
-            entries.add(t.substring(0, i).trim() to t.substring(i + 3).trim())
+        overrides.clear()
+        UiPrefs.str(moduleId, "menu_map").lineSequence().forEach { line ->
+            val idx = line.indexOf("==>")
+            if (idx > 0) overrides[line.substring(0, idx)] = line.substring(idx + 3)
         }
     }
-    var editing by remember { mutableStateOf<Pair<Int, Pair<String, String>>?>(null) }
-    var editKey by remember { mutableStateOf("") }
+
+    var editingKey by remember { mutableStateOf<String?>(null) }
     var editValue by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modChoiceRow("页签", listOf("一级（首页条目改名）", "添加条目（子页面标题小字）", "状态文字"), tab) { tab = it }
-        modNote("一级 = 设置首页条目；添加条目 = 子页面里的标题和小字")
+        modNote("基础一级菜单文字：点任意一条改成你想要的名字，留空则用系统原文")
 
-        modTextFieldRow("标题", menuTitle, "首页左上角，留空=设置") {
-            menuTitle = it; UiPrefs.put(moduleId, "menu_title", it)
-        }
-        modTextFieldRow("搜索框提示", searchHint, "留空=搜索设置项") {
-            searchHint = it; UiPrefs.put(moduleId, "search_hint", it)
+        modHeader("顶部标题")
+        modTextFieldRow("标题", topTitle, "默认：设置") {
+            topTitle = it
+            UiPrefs.put(moduleId, "top_title", it)
         }
 
-        modHeader("文本条目")
-        if (LocalUiMode.current == UiMode.Miuix) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    entries.forEachIndexed { index, pair ->
-                        modActionRow(pair.first, "→ ${pair.second}") {
-                            editKey = pair.first; editValue = pair.second
-                            editing = index to pair
-                        }
-                    }
-                }
-            }
-        } else {
-            SegmentedColumn {
-                entries.forEachIndexed { index, pair ->
-                    item {
-                        SegmentedListItem(
-                            onClick = {
-                                editKey = pair.first; editValue = pair.second
-                                editing = index to pair
-                            },
-                            headlineContent = { Text(pair.first) },
-                            supportingContent = { Text("→ ${pair.second}") },
-                            trailingContent = {
-                                IconButton(onClick = { entries.removeAt(index) }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "删除")
-                                }
-                            },
-                        )
-                    }
-                }
+        baseMenuGroups.forEach { (group, items) ->
+            modHeader(group)
+            items.forEach { (original, note) ->
+                val current = overrides[original].orEmpty()
+                modActionRow(
+                    title = original,
+                    summary = when {
+                        current.isNotEmpty() -> "→ $current"
+                        note.isNotEmpty() -> note
+                        else -> "未修改"
+                    },
+                    onClick = {
+                        editingKey = original
+                        editValue = current
+                    },
+                )
             }
         }
-        modActionRow("添加一条", "原文字 → 改成", {
-            editKey = ""; editValue = ""; editing = -1 to ("" to "")
-        })
+
+        modHeader("底部悬浮栏")
+        modTextFieldRow("搜索框提示", searchHint, "默认：搜索设置项") {
+            searchHint = it
+            UiPrefs.put(moduleId, "search_hint", it)
+        }
+
+        modHeader("文字透明度")
+        modSliderRow(
+            title = "菜单文字透明度",
+            summary = "${opacity.toInt()}%",
+            value = opacity,
+            range = 0f..100f,
+            onValueChange = { opacity = it },
+            onValueChangeFinished = { UiPrefs.put(moduleId, "text_opacity", opacity) },
+        )
 
         modApplyBar(
             applyText = "应用",
             resetText = "全部恢复",
             onApply = {
-                entries.joinToString("\n") { "${it.first}==>${it.second}" }
+                UiPrefs.put(
+                    moduleId,
+                    "menu_map",
+                    overrides.entries.joinToString("\n") { "${it.key}==>${it.value}" },
+                )
+                UiPrefs.put(moduleId, "top_title", topTitle)
+                UiPrefs.put(moduleId, "search_hint", searchHint)
+                UiPrefs.put(moduleId, "text_opacity", opacity)
                 status = "已保存（UI 预览阶段，未注入）"
             },
-            onReset = { entries.clear(); status = "已全部恢复" },
+            onReset = {
+                overrides.clear()
+                topTitle = "设置"
+                searchHint = "搜索设置项"
+                opacity = 100f
+                UiPrefs.put(moduleId, "menu_map", "")
+                UiPrefs.put(moduleId, "top_title", "设置")
+                UiPrefs.put(moduleId, "search_hint", "搜索设置项")
+                UiPrefs.put(moduleId, "text_opacity", 100f)
+                status = "已全部恢复"
+            },
         )
         if (status.isNotEmpty()) modNote(status)
     }
 
-    editing?.let { (index, _) ->
+    editingKey?.let { key ->
         AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (index < 0) "添加条目" else "编辑条目") },
+            onDismissRequest = { editingKey = null },
+            title = { Text("修改「$key」") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(editKey, { editKey = it }, label = { Text("原文字") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(editValue, { editValue = it }, label = { Text("改成") }, modifier = Modifier.fillMaxWidth())
-                }
+                OutlinedTextField(
+                    value = editValue,
+                    onValueChange = { editValue = it },
+                    label = { Text("改成（留空=系统原文）") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (editKey.isNotBlank()) {
-                        val row = editKey.trim() to editValue.trim()
-                        if (index < 0) entries.add(row) else entries[index] = row
-                    }
-                    editing = null
+                    if (editValue.isBlank()) overrides.remove(key) else overrides[key] = editValue.trim()
+                    editingKey = null
                 }) { Text("确定") }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } },
+            dismissButton = {
+                TextButton(onClick = { editingKey = null }) { Text("取消") }
+            },
         )
     }
 }
