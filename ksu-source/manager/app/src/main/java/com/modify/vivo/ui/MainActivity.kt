@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -80,6 +81,8 @@ import com.modify.vivo.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.modify.vivo.ui.screen.flash.FlashScreen
 import com.modify.vivo.ui.screen.home.HomePager
 import com.modify.vivo.ui.screen.module.ModuleConfigScreen
+import com.modify.vivo.ui.screen.more.CustomizeScreen
+import com.modify.vivo.ui.screen.more.MorePager
 import com.modify.vivo.ui.screen.module.ModuleDetailPlaceholderScreen
 import com.modify.vivo.ui.screen.module.ModulePager
 import com.modify.vivo.ui.screen.modulerepo.ModuleRepoDetailScreen
@@ -236,6 +239,8 @@ class MainActivity : ComponentActivity() {
                             }) {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
+                            entry<Route.Customize>(swipeDismiss = swipeDismiss) { CustomizeScreen() }
+                            entry<Route.SuperUserPage>(swipeDismiss = swipeDismiss) { SuperUserPager(navController, 0.dp, true) }
                             entry<Route.Sulog>(swipeDismiss = swipeDismiss) { SulogScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
                             entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }
@@ -434,7 +439,7 @@ fun MainScreen(
                     when (page) {
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
                         1 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
-                        2 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
+                        2 -> if (contentReady || isCurrentPage) MorePager(bottomInnerPadding, isCurrentPage)
                         3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
                 }

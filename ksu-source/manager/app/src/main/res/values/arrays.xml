@@ -13,5 +13,6 @@
         <item>com.android.contacts</item>
         <item>com.vivo.gamecube</item>
         <item>com.vivo.gamespace</item>
+        <item>com.bbk.theme</item>
     </string-array>
 </resources>
