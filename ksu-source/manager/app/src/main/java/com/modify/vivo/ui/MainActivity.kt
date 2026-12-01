@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
                             entry<Route.Customize>(swipeDismiss = swipeDismiss) { CustomizeScreen() }
-                            entry<Route.SuperUserPage>(swipeDismiss = swipeDismiss) { SuperUserPager(navController, 0.dp, true) }
+                            entry<Route.SuperUserPage>(swipeDismiss = swipeDismiss) { SuperUserPager(navigator, 0.dp, true) }
                             entry<Route.Sulog>(swipeDismiss = swipeDismiss) { SulogScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
                             entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }
