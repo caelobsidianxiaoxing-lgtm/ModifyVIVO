@@ -68,4 +68,110 @@ object ModConfigRepo {
                 .contains("yes")
         }.getOrDefault(false)
     }
+
+    /** 读入相册图片，按屏幕比例裁切 + 应用效果后保存为 bg.png */
+    suspend fun saveProcessedBackground(
+        module: String,
+        uri: Uri,
+        offset: Float,
+        mode: Int,
+        alphaPct: Int,
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = ksuApp.contentResolver.openInputStream(uri)?.use { input ->
+                android.graphics.BitmapFactory.decodeStream(input)
+            } ?: return@runCatching false
+
+            val metrics = ksuApp.resources.displayMetrics
+            val outW = metrics.widthPixels.coerceAtLeast(1)
+            val outH = metrics.heightPixels.coerceAtLeast(1)
+
+            val processed = ImageProcessor.process(src, outW, outH, offset, mode, alphaPct)
+                ?: return@runCatching false
+
+            val tmp = File(ksuApp.cacheDir, "modifyvivo_bg_${module}.png")
+            tmp.outputStream().use { out ->
+                processed.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+            src.recycle()
+            processed.recycle()
+
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
+                    "chmod 644 '${dirOf(module)}/bg.png'"
+            )
+            tmp.delete()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** 直接读取已保存的背景图（目录 777 / 文件 644，本应用可读） */
+    suspend fun loadBackground(module: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(dirOf(module), "bg.png")
+            if (!file.isFile) return@runCatching null
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+    }
+
+    /** 预览相册里的原图（裁切前） */
+    suspend fun previewUri(uri: Uri, maxSize: Int = 1080): android.graphics.Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ksuApp.contentResolver.openInputStream(uri)?.use { input ->
+                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeStream(input, null, options)
+                    var sample = 1
+                    while (options.outWidth / sample > maxSize || options.outHeight / sample > maxSize) {
+                        sample *= 2
+                    }
+                    ksuApp.contentResolver.openInputStream(uri)?.use { again ->
+                        android.graphics.BitmapFactory.decodeStream(
+                            again, null,
+                            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+                        )
+                    }
+                }
+            }.getOrNull()
+        }
+
+    /** 头像：自动中心裁切为正方形并缩放到 512，存为 avatar.png */
+    suspend fun saveAvatar(module: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = ksuApp.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it)
+            } ?: return@runCatching false
+
+            val side = minOf(src.width, src.height)
+            val x = (src.width - side) / 2
+            val y = (src.height - side) / 2
+            val square = android.graphics.Bitmap.createBitmap(src, x, y, side, side)
+            val out = android.graphics.Bitmap.createScaledBitmap(square, 512, 512, true)
+
+            val tmp = File(ksuApp.cacheDir, "modifyvivo_avatar_${module}.png")
+            tmp.outputStream().use { stream ->
+                out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            src.recycle()
+            if (square !== src) square.recycle()
+            out.recycle()
+
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/avatar.png' && " +
+                    "chmod 644 '${dirOf(module)}/avatar.png'"
+            )
+            tmp.delete()
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadAvatar(module: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(dirOf(module), "avatar.png")
+            if (!file.isFile) return@runCatching null
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+    }
 }

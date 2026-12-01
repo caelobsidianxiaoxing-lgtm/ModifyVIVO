@@ -1,0 +1,95 @@
+package com.modify.vivo.mod.config
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import kotlin.math.max
+import kotlin.math.rint
+
+/**
+ * 参考橘子7的 ImageProcessor：
+ * 先按目标宽高比自动中心裁切（可调上下偏移），再缩放，
+ * 最后按所选效果处理（原图 / 顶部渐隐 / 整体透明度）。
+ */
+object ImageProcessor {
+
+    const val MODE_NONE = 0
+    const val MODE_GRADIENT = 1
+    const val MODE_ALPHA = 2
+
+    private const val Y1 = 0.26f
+    private const val Y2 = 0.62f
+
+    fun process(
+        src: Bitmap,
+        outW: Int,
+        outH: Int,
+        offset: Float = 0.5f,
+        mode: Int = MODE_NONE,
+        alphaPct: Int = 0,
+    ): Bitmap? {
+        val sw = src.width
+        val sh = src.height
+        if (sw <= 0 || sh <= 0 || outW <= 0 || outH <= 0) return null
+
+        // 1) 自动裁切：按目标比例取最大区域
+        val target = outW.toFloat() / outH
+        val srcAsp = sw.toFloat() / sh
+        val cw: Int
+        val ch: Int
+        if (srcAsp > target) {
+            ch = sh
+            cw = max(1, rint(sh * target).toInt())
+        } else {
+            cw = sw
+            ch = max(1, rint(sw / target).toInt())
+        }
+        val cx = (sw - cw) / 2
+        val cy = rint((sh - ch) * offset.coerceIn(0f, 1f)).toInt()
+
+        val cropped = runCatching { Bitmap.createBitmap(src, cx, cy, cw, ch) }.getOrElse { src }
+
+        // 2) 缩放并复制成可写位图
+        val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+        val out = scaled.copy(Bitmap.Config.ARGB_8888, true) ?: return null
+
+        // 3) 效果
+        when (mode) {
+            MODE_GRADIENT -> applyGradient(out)
+            MODE_ALPHA -> applyAlpha(out, alphaPct)
+        }
+        return out
+    }
+
+    /** 顶部 26% 纯白、26%~62% 渐隐，62% 以下原图 */
+    private fun applyGradient(bitmap: Bitmap) {
+        val h = bitmap.height.toFloat()
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(
+                Color.WHITE,
+                Color.WHITE,
+                Color.TRANSPARENT,
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, Y1, Y2, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, bitmap.width.toFloat(), h, paint)
+    }
+
+    /** 整体盖一层白色，0=原图，100=全白 */
+    private fun applyAlpha(bitmap: Bitmap, alphaPct: Int) {
+        val pct = alphaPct.coerceIn(0, 100)
+        if (pct <= 0) return
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        paint.color = Color.argb((pct * 255 / 100), 255, 255, 255)
+        canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+    }
+}
