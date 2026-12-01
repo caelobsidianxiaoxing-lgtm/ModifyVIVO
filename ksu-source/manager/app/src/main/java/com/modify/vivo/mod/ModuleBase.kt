@@ -1,13 +1,28 @@
 package com.modify.vivo.mod
 
+import com.modify.vivo.mod.engine.Engine
+
 /**
- * 每个功能一个模块，各自声明作用域、各自安装 Hook。
- * 一个模块挂掉不会影响其他模块。
+ * 每个功能一个模块：声明作用域 + 需要接管的控件资源名，
+ * 具体 Hook 由 engine 统一安装，模块之间互不影响。
  */
 interface FeatureModule {
     val id: String
     val scopes: Set<String>
-    fun install()
+
+    /** 需要做文本替换的资源名（id 名，支持包含匹配） */
+    val textIds: Set<String> get() = emptySet()
+
+    /** 需要做图片替换的资源名 */
+    val iconIds: Set<String> get() = emptySet()
+
+    /** 需要做透明度调整的资源名 */
+    val alphaIds: Set<String> get() = emptySet()
+
+    /** 是否需要接管窗口背景 */
+    val windowBackground: Boolean get() = false
+
+    fun install() {}
 }
 
 object ModuleRegistry {
@@ -30,12 +45,28 @@ object ModuleRegistry {
     fun scopesOf(module: FeatureModule): Set<String> =
         module.scopes + ModFiles.readList(module.id, "scope.txt")
 
-    fun installFor(packageName: String) {
-        modules.forEach { module ->
-            if (packageName !in scopesOf(module)) return@forEach
-            runCatching { module.install() }
-                .onSuccess { ModLog.i("${module.id} -> $packageName 已安装") }
-                .onFailure { ModLog.e("${module.id} -> $packageName 安装失败", it) }
+    fun installFor(packageName: String, processName: String, classLoader: ClassLoader?) {
+        val matched = modules.filter { packageName in scopesOf(it) }
+        if (matched.isEmpty()) return
+
+        Engine.packageName = packageName
+        Engine.processName = processName
+        Engine.windowBgEnabled = matched.any { it.windowBackground }
+
+        runCatching { Engine.installMonitors(classLoader) }
+            .onFailure { ModLog.e("monitors install failed: $packageName", it) }
+
+        matched.forEach { module ->
+            runCatching {
+                module.textIds.forEach { Engine.registerText(it, module.id) }
+                module.iconIds.forEach { Engine.registerIcon(it, module.id) }
+                module.alphaIds.forEach { Engine.registerAlpha(it, module.id) }
+                module.install()
+            }.onSuccess {
+                ModLog.i("${module.id} -> $packageName 已启用")
+            }.onFailure {
+                ModLog.e("${module.id} -> $packageName 启用失败", it)
+            }
         }
     }
 }

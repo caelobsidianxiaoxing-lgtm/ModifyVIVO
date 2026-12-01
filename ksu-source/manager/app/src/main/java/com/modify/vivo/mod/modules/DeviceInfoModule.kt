@@ -1,14 +1,10 @@
 package com.modify.vivo.mod.modules
 
 import com.modify.vivo.mod.FeatureModule
-import com.modify.vivo.mod.TextMapHook
 
-/** 关于本机的型号、处理器、内存、存储等参数文本 */
+/** 关于本机信息 */
 object DeviceInfoModule : FeatureModule {
     override val id = "device_info"
     override val scopes = setOf("com.android.settings")
-
-    override fun install() {
-        TextMapHook.install(id)
-    }
+    override val textIds = setOf("summary", "summary_ex", "about_value")
 }

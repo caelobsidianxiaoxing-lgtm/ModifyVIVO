@@ -23,7 +23,11 @@ class ModifyVivoHook : IXposedHookLoadPackage {
         }
 
         runCatching {
-            ModuleRegistry.installFor(lpparam.packageName)
+            ModuleRegistry.installFor(
+                lpparam.packageName,
+                lpparam.processName ?: lpparam.packageName,
+                lpparam.classLoader,
+            )
         }.onFailure {
             ModLog.e("模块调度失败: ${lpparam.packageName}", it)
         }

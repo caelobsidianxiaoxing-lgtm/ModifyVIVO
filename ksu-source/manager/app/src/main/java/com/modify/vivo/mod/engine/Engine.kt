@@ -1,0 +1,347 @@
+package com.modify.vivo.mod.engine
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import com.modify.vivo.mod.ModFiles
+import com.modify.vivo.mod.ModImages
+import com.modify.vivo.mod.ModLog
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedHelpers
+import java.io.File
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+
+/** 当前加载的包名/进程名 */
+object Engine {
+    @Volatile var packageName: String = ""
+    @Volatile var processName: String = ""
+    @Volatile var windowBgEnabled: Boolean = false
+    private var monitorsInstalled = false
+
+    private val textHandlers = ConcurrentHashMap<String, String>()   // resName -> module
+    private val iconHandlers = ConcurrentHashMap<String, String>()
+    private val alphaHandlers = ConcurrentHashMap<String, String>()
+
+    private val textCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+    private val iconCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+    private val alphaCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+
+    fun installMonitors(classLoader: ClassLoader?) {
+        if (monitorsInstalled) return
+        monitorsInstalled = true
+
+        // 1) Activity 生命周期：窗口背景 + 全量扫描
+        val activityCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val activity = param.thisObject as? Activity ?: return
+                Guard.protect {
+                    if (windowBgEnabled) WindowBg.apply(activity)
+                    val root = activity.window?.decorView ?: return@protect
+                    ViewKit.walk(root).forEach { onView(it) }
+                    Probe.logActivity(activity)
+                }
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(Activity::class.java, "onResume", activityCallback) }
+        Guard.protect { XposedHelpers.findAndHookMethod(Activity::class.java, "onCreate", Bundle::class.java, activityCallback) }
+
+        // 2) View attach：新出现的控件
+        val attachCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val view = param.thisObject as? View ?: return
+                Guard.protect { onView(view) }
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(View::class.java, "onAttachedToWindow", attachCallback) }
+
+        // 3) TextView.setText / setHint（before 改写参数）
+        val textCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val tv = param.thisObject as? TextView ?: return
+                val original = param.args?.getOrNull(0) as? CharSequence ?: return
+                Guard.protect {
+                    Probe.logText(tv, original)
+                    replaceText(tv, original)?.let { param.args[0] = it }
+                }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(TextView::class.java, "setText", CharSequence::class.java, textCallback)
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(TextView::class.java, "setHint", CharSequence::class.java, textCallback)
+        }
+
+        // 4) ImageView.setImageResource（after 替换）
+        val iconCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val iv = param.thisObject as? ImageView ?: return
+                val resId = param.args?.getOrNull(0) as? Int ?: return
+                Guard.protect { replaceIcon(iv, resId) }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                ImageView::class.java, "setImageResource", Int::class.javaPrimitiveType, iconCallback,
+            )
+        }
+    }
+
+    fun registerText(resName: String, module: String) { textHandlers[resName] = module }
+    fun registerIcon(resName: String, module: String) { iconHandlers[resName] = module }
+    fun registerAlpha(resName: String, module: String) { alphaHandlers[resName] = module }
+
+    // ------------------------------------------------------------ 应用
+
+    private fun onView(view: View) {
+        when (view) {
+            is TextView -> {
+                val text = view.text ?: return
+                replaceText(view, text)?.let { view.text = it }
+                applyTextAlpha(view)
+            }
+            is ImageView -> {
+                if (view.id != View.NO_ID) replaceIcon(view, view.id)
+                applyAlpha(view)
+            }
+            else -> {
+                if (view.id != View.NO_ID) applyAlpha(view)
+            }
+        }
+        Probe.logView(view)
+    }
+
+    private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
+        val resName = ViewKit.idName(tv) ?: return null
+        val module = textHandlers[resName]
+            ?: textHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
+            ?: return null
+        val map = textMap(module)
+        if (map.isEmpty()) return null
+        val newText = map[original.toString()] ?: return null
+        if (newText.isEmpty()) return null
+        return newText
+    }
+
+    private fun applyTextAlpha(tv: TextView) {
+        val resName = ViewKit.idName(tv) ?: return
+        val module = textHandlers[resName] ?: return
+        val alpha = ModFiles.readInt(module, "text_alpha.txt") ?: return
+        if (alpha >= 100) return
+        Guard.protect {
+            val color = tv.currentTextColor
+            tv.setTextColor(
+                Color.argb(
+                    alpha.coerceIn(0, 100) * 255 / 100,
+                    Color.red(color), Color.green(color), Color.blue(color),
+                )
+            )
+        }
+    }
+
+    private fun replaceIcon(iv: ImageView, resId: Int) {
+        val resName = ViewKit.resName(iv, resId) ?: return
+        Probe.logIcon(iv, resName)
+        val module = iconHandlers[resName]
+            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
+            ?: return
+        val map = iconMap(module)
+        val target = map[resName] ?: map[resName.substringAfterLast('/')] ?: resName.substringAfterLast('/')
+        val file = AssetLocator.find(module, target)
+            ?: AssetLocator.find(module, "$target.png")
+            ?: return
+        val bitmap = ModImages.load(file) ?: return
+        if (bitmap.width <= 1 || bitmap.height <= 1) return
+        Guard.protect {
+            Originals.save(iv, "drawable", iv.drawable)
+            iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
+            iv.imageTintList = null
+        }
+    }
+
+    private fun applyAlpha(view: View) {
+        val resName = ViewKit.idName(view) ?: return
+        val module = alphaHandlers[resName] ?: return
+        val value = alphaMap(module)[resName]?.toIntOrNull() ?: return
+        Guard.protect { view.alpha = value.coerceIn(0, 255) / 255f }
+    }
+
+    // ------------------------------------------------------------ 配置
+
+    private fun textMap(module: String): Map<String, String> = cached(module, "texts.txt", textCache)
+    private fun iconMap(module: String): Map<String, String> = cached(module, "icons.txt", iconCache)
+    private fun alphaMap(module: String): Map<String, String> =
+        cached(module, "alpha_map.txt", alphaCache)
+
+    private fun cached(
+        module: String,
+        name: String,
+        cache: ConcurrentHashMap<String, Pair<Long, Map<String, String>>>,
+    ): Map<String, String> {
+        val mtime = ModFiles.mtime(module, name)
+        cache[module]?.let { if (it.first == mtime) return it.second }
+        val map = ModFiles.readMap(module, name)
+        cache[module] = mtime to map
+        return map
+    }
+}
+
+/** 防重入：替换动作本身会再触发 setter */
+object Guard {
+    private val depth = ThreadLocal.withInitial { 0 }
+
+    fun <T> protect(block: () -> T): T? {
+        val d = depth.get()
+        if (d > 2) return null
+        depth.set(d + 1)
+        return try {
+            block()
+        } catch (t: Throwable) {
+            ModLog.e("hook failed", t)
+            null
+        } finally {
+            depth.set(d)
+        }
+    }
+}
+
+/** 原值保存：关闭开关时可回滚 */
+object Originals {
+    private val store = WeakHashMap<View, MutableMap<String, Any?>>()
+
+    fun save(view: View, key: String, value: Any?) {
+        val map = store.getOrPut(view) { mutableMapOf() }
+        if (!map.containsKey(key)) map[key] = value
+    }
+
+    fun get(view: View, key: String): Any? = store[view]?.get(key)
+}
+
+/** 控件定位：一切以资源名/类名为主，文本只做辅助 */
+object ViewKit {
+    fun idName(view: View): String? {
+        if (view.id == View.NO_ID) return null
+        return runCatching {
+            view.resources.getResourceEntryName(view.id)
+        }.getOrNull()
+    }
+
+    fun resName(view: View, resId: Int): String? = runCatching {
+        view.resources.getResourceName(resId)
+    }.getOrNull()
+
+    fun className(view: View): String = view.javaClass.name
+
+    fun walk(root: View, limit: Int = 3000): List<View> {
+        val out = ArrayList<View>(64)
+        fun visit(v: View, depth: Int) {
+            if (depth > 40 || out.size >= limit) return
+            out.add(v)
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) visit(v.getChildAt(i), depth + 1)
+            }
+        }
+        visit(root, 0)
+        return out
+    }
+
+    fun isRightSide(icon: View, row: View): Boolean {
+        val a = IntArray(2)
+        val r = IntArray(2)
+        icon.getLocationOnScreen(a)
+        row.getLocationOnScreen(r)
+        if (row.width <= 0) return false
+        return a[0] + icon.width / 2f - r[0] > row.width * 0.45f
+    }
+
+}
+
+/** 素材定位：统一 media 目录，支持模块目录与内嵌文件名 */
+object AssetLocator {
+    fun find(module: String, name: String): File? {
+        ModFiles.find(module, name)?.let { return it }
+        // 支持带扩展名的资源名：icon -> icon.png
+        for (ext in listOf("png", "webp", "jpg")) {
+            ModFiles.find(module, "$name.$ext")?.let { return it }
+        }
+        return null
+    }
+}
+
+/** 窗口背景：带排除规则，避免污染支付/指纹等系统窗口 */
+object WindowBg {
+    private val excludedClasses = listOf(
+        "finger", "biometric", "keyguard", "auth", "confirmdevice", "verify",
+    )
+
+    fun apply(activity: Activity) {
+        val pkg = activity.packageName
+        if (pkg == "com.vivo.pay" || pkg == "android") return
+
+        val cn = activity.javaClass.name.lowercase()
+        val pkgName = activity.packageName
+        val module = when {
+            excludedClasses.any { cn.contains(it) } -> "fingerprint"
+            pkgName.contains("fingerprint") -> "fingerprint"
+            pkgName == "com.android.phone" || pkgName.contains("dialer") -> "dialpad"
+            pkgName.contains("game") -> "game_sidebar"
+            else -> "background"
+        }
+        val file = ModFiles.find(module, "bg.png")
+            ?: ModFiles.find(module, "light.png")
+            ?: return
+        val bitmap = ModImages.load(file) ?: return
+        val drawable = BitmapDrawable(activity.resources, bitmap)
+        ModFiles.readInt(module, "alpha.txt")?.let { drawable.alpha = it.coerceIn(0, 255) }
+        Guard.protect {
+            Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
+            activity.window.setBackgroundDrawable(drawable)
+        }
+    }
+}
+
+/** 资源名采集：probe.on 存在时把命中的控件写进 _probe.log */
+object Probe {
+    private val seen = ConcurrentHashMap.newKeySet<String>()
+    private val enabled: Boolean by lazy { ModFiles.find("_probe", "on") != null }
+
+    private fun write(line: String) {
+        if (!enabled) return
+        if (!seen.add(line)) return
+        runCatching {
+            File("/data/bbkcore/modifyvivo/_probe.log").appendText(line + "\n")
+        }
+    }
+
+    fun logView(view: View) {
+        if (!enabled) return
+        val id = ViewKit.idName(view) ?: return
+        val text = (view as? TextView)?.text?.toString().orEmpty()
+        write("VIEW|${Engine.packageName}|${view.javaClass.name}|$id|$text".take(300))
+    }
+
+    fun logActivity(activity: Activity) {
+        if (!enabled) return
+        write("ACT|${Engine.packageName}|${activity.javaClass.name}")
+    }
+
+    fun logText(tv: TextView, text: CharSequence) {
+        if (!enabled) return
+        val id = ViewKit.idName(tv) ?: return
+        write("TEXT|${Engine.packageName}|${tv.javaClass.name}|$id|${text.toString()}".take(300))
+    }
+
+    fun logIcon(iv: ImageView, resName: String) {
+        if (!enabled) return
+        write("ICON|${Engine.packageName}|${iv.javaClass.name}|$resName")
+    }
+}
