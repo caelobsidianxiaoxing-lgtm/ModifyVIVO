@@ -94,6 +94,62 @@ object Engine {
                 ImageView::class.java, "setImageResource", Int::class.javaPrimitiveType, iconCallback,
             )
         }
+
+        // ImageView 用 setImageDrawable 设置的图标：按控件自身的资源名映射
+        val drawableCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val iv = param.thisObject as? ImageView ?: return
+                Guard.protect { replaceIconByViewId(iv) }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                ImageView::class.java, "setImageDrawable",
+                android.graphics.drawable.Drawable::class.java, drawableCallback,
+            )
+        }
+
+        // View.setBackgroundResource：卡片/面板背景图
+        val backgroundCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val view = param.thisObject as? View ?: return
+                val resId = param.args?.getOrNull(0) as? Int ?: return
+                Guard.protect { replaceBackground(view, resId) }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                View::class.java, "setBackgroundResource", Int::class.javaPrimitiveType, backgroundCallback,
+            )
+        }
+    }
+
+    private fun replaceIconByViewId(iv: ImageView) {
+        val resName = ViewKit.idName(iv) ?: return
+        val module = iconHandlers[resName]
+            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
+            ?: return
+        applyImage(iv, module, resName) { drawable -> iv.setImageDrawable(drawable) }
+    }
+
+    private fun replaceBackground(view: View, resId: Int) {
+        val resName = ViewKit.resName(view, resId)?.substringAfterLast('/') ?: return
+        val module = iconHandlers[resName]
+            ?: iconHandlers.entries.firstOrNull { resName.contains(it.key) }?.value
+            ?: return
+        applyImage(view, module, resName) { drawable -> view.background = drawable }
+    }
+
+    private inline fun applyImage(view: View, module: String, key: String, set: (android.graphics.drawable.Drawable) -> Unit) {
+        val map = iconMap(module)
+        val target = map[key] ?: key
+        val file = AssetLocator.find(module, target) ?: AssetLocator.find(module, "$target.png") ?: return
+        val bitmap = ModImages.load(file) ?: return
+        if (bitmap.width <= 1 || bitmap.height <= 1) return
+        Guard.protect {
+            set(BitmapDrawable(view.resources, bitmap))
+            if (view is ImageView) view.imageTintList = null
+        }
     }
 
     fun registerText(resName: String, module: String) { textHandlers[resName] = module }

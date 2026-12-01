@@ -10,5 +10,8 @@
         <item>com.android.dialer</item>
         <item>com.bbk.launcher2</item>
         <item>com.bbk.updater</item>
+        <item>com.android.contacts</item>
+        <item>com.vivo.gamecube</item>
+        <item>com.vivo.gamespace</item>
     </string-array>
 </resources>
