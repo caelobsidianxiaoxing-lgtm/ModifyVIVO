@@ -174,4 +174,31 @@ object ModConfigRepo {
             android.graphics.BitmapFactory.decodeFile(file.absolutePath)
         }.getOrNull()
     }
+
+    /** 通用命名图片保存：module 目录下的 name（如 card_a.png） */
+    suspend fun saveImageAs(module: String, uri: Uri, name: String): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
+                ksuApp.contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                } ?: return@runCatching false
+                ShellUtils.fastCmd(
+                    getRootShell(),
+                    "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
+                        "chmod 644 '${dirOf(module)}/$name'"
+                )
+                tmp.delete()
+                true
+            }.getOrDefault(false)
+        }
+
+    suspend fun loadImage(module: String, name: String): android.graphics.Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(dirOf(module), name)
+                if (!file.isFile) return@runCatching null
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+            }.getOrNull()
+        }
 }

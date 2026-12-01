@@ -1,0 +1,278 @@
+package com.modify.vivo.ui.screen.module
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.modify.vivo.ui.LocalUiMode
+import com.modify.vivo.ui.UiMode
+import com.modify.vivo.ui.component.material.SegmentedColumn
+import com.modify.vivo.ui.component.material.SegmentedListItem
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+
+@Composable
+fun modHeader(text: String) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        SmallTitle(text = text, modifier = Modifier.padding(top = 6.dp))
+    } else {
+        Text(
+            text = text,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+        )
+    }
+}
+
+@Composable
+fun modNote(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}
+
+@Composable
+fun modSwitchRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = title,
+                summary = summary,
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
+        }
+    } else {
+        SegmentedColumn {
+            item {
+                SegmentedListItem(
+                    headlineContent = { Text(title) },
+                    supportingContent = { Text(summary) },
+                    trailingContent = {
+                        Switch(checked = checked, onCheckedChange = onCheckedChange)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun modSliderRow(
+    title: String,
+    summary: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit = {},
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SliderPreference(
+                title = title,
+                summary = summary,
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = range,
+            )
+        }
+    } else {
+        SegmentedColumn {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(title, fontWeight = FontWeight.Medium)
+                    Text(summary, fontSize = 13.sp)
+                    Slider(
+                        value = value,
+                        onValueChange = onValueChange,
+                        valueRange = range,
+                        onValueChangeFinished = onValueChangeFinished,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun modActionRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ArrowPreference(title = title, summary = summary, onClick = onClick)
+        }
+    } else {
+        SegmentedColumn {
+            item {
+                SegmentedListItem(
+                    onClick = onClick,
+                    headlineContent = { Text(title) },
+                    supportingContent = { if (summary.isNotEmpty()) Text(summary) },
+                    trailingContent = {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun modTextFieldRow(
+    label: String,
+    value: String,
+    placeholder: String = "",
+    onValueChange: (String) -> Unit,
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                MiuixTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = if (placeholder.isNotEmpty()) "$label（$placeholder）" else label,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(if (placeholder.isNotEmpty()) "$label（$placeholder）" else label) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+fun modPreview(
+    bitmap: Bitmap?,
+    aspect: Float = 0.5f,
+    emptyText: String = "未选择",
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspect)
+            .clip(RoundedCornerShape(16.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "预览",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Text(emptyText, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+fun modApplyBar(
+    applyText: String = "应用",
+    resetText: String = "恢复默认",
+    onApply: () -> Unit,
+    onReset: () -> Unit,
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiuixTextButton(text = applyText, onClick = onApply, modifier = Modifier.fillMaxWidth())
+            MiuixTextButton(text = resetText, onClick = onReset, modifier = Modifier.fillMaxWidth())
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(applyText) }
+            TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text(resetText) }
+        }
+    }
+}
+
+@Composable
+fun modChoiceRow(
+    title: String,
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+        options.forEachIndexed { index, label ->
+            val isSelected = index == selected
+            if (LocalUiMode.current == UiMode.Miuix) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    ArrowPreference(
+                        title = label,
+                        summary = if (isSelected) "已选择" else "",
+                        onClick = { onSelect(index) },
+                    )
+                }
+            } else {
+                SegmentedColumn {
+                    item {
+                        SegmentedListItem(
+                            onClick = { onSelect(index) },
+                            headlineContent = { Text(label) },
+                            supportingContent = { if (isSelected) Text("已选择") },
+                            trailingContent = {
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
