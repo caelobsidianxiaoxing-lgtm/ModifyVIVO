@@ -246,7 +246,7 @@ fun modApplyBar(
     onReset: () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val doApply = {
+    val doApply: () -> Unit = {
         onApply()
         scope.launch {
             com.modify.vivo.mod.config.ModConfigRepo.restartApps(
@@ -259,6 +259,7 @@ fun modApplyBar(
                 "com.vivo.gamecube",
             )
         }
+        Unit
     }
     if (LocalUiMode.current == UiMode.Miuix) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
