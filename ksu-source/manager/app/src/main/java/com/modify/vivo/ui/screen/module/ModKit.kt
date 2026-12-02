@@ -242,6 +242,7 @@ fun modAvatarPreview(bitmap: Bitmap?, size: androidx.compose.ui.unit.Dp = 96.dp)
 fun modApplyBar(
     applyText: String = "应用",
     resetText: String = "恢复默认",
+    restartPackages: List<String> = listOf("com.android.settings"),
     onApply: () -> Unit,
     onReset: () -> Unit,
 ) {
@@ -249,15 +250,7 @@ fun modApplyBar(
     val doApply: () -> Unit = {
         onApply()
         scope.launch {
-            com.modify.vivo.mod.config.ModConfigRepo.restartApps(
-                "com.android.settings",
-                "com.android.contacts",
-                "com.android.phone",
-                "com.android.systemui",
-                "com.bbk.launcher2",
-                "com.bbk.updater",
-                "com.vivo.gamecube",
-            )
+            com.modify.vivo.mod.config.ModConfigRepo.restartApps(*restartPackages.toTypedArray())
         }
         Unit
     }

@@ -586,7 +586,6 @@ private val aboutFields = listOf(
 
 private val deviceFields = listOf(
     "设备名称",
-    "型号名称",
     "处理器",
     "运行内存",
     "手机存储",
@@ -617,23 +616,15 @@ fun DeviceInfoPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modNote("按「关于本机」里的字段填写：左侧小字是标签，右侧大字是内容；留空保持系统原值")
+        modNote("左侧大字是这一行的标签，右侧小字是内容；留空保持系统原值")
 
-        deviceFields.forEach { field ->
-            modHeader(field)
-            if (field != "型号名称") {
-                modTextFieldRow(
-                    label = "左侧小字",
-                    value = labels[field].orEmpty(),
-                    placeholder = "默认：$field",
-                ) { labels[field] = it }
-            }
-            modTextFieldRow(
-                label = "右侧大字",
-                value = values[field].orEmpty(),
-                placeholder = "留空则不改",
-            ) { values[field] = it }
-        }
+        // 型号名称置顶，只有一项
+        modHeader("型号名称")
+        modTextFieldRow(
+            label = "顶部大字",
+            value = values["型号名称"].orEmpty(),
+            placeholder = "留空则不改",
+        ) { values["型号名称"] = it }
 
         modSwitchRow(
             title = "隐藏 VIVO / iQOO 标识",
@@ -642,6 +633,20 @@ fun DeviceInfoPageContent(moduleId: String) {
         ) {
             hideLogo = it
             UiPrefs.put(moduleId, "hide_logo", it)
+        }
+
+        deviceFields.forEach { field ->
+            modHeader(field)
+            modTextFieldRow(
+                label = "左侧大字",
+                value = labels[field].orEmpty(),
+                placeholder = "默认：$field",
+            ) { labels[field] = it }
+            modTextFieldRow(
+                label = "右侧小字",
+                value = values[field].orEmpty(),
+                placeholder = "留空则不改",
+            ) { values[field] = it }
         }
 
         modApplyBar(
@@ -731,7 +736,8 @@ fun SystemCardPageContent(moduleId: String) {
         })
 
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.android.settings", "com.bbk.updater"),
+            onApply = { status = "已应用，目标应用会自动重启" },
             onReset = {
                 status = "已恢复默认"
             },
@@ -765,7 +771,8 @@ fun FingerprintPageContent(moduleId: String) {
             UiPrefs.put(moduleId, "radius", it)
         }
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.android.systemui"),
+            onApply = { status = "已应用，SystemUI 会自动重启" },
             onReset = { radius = 1; UiPrefs.put(moduleId, "radius", 1); status = "已恢复默认" },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -839,7 +846,8 @@ fun DialpadPageContent(moduleId: String) {
         })
 
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.android.contacts", "com.android.phone"),
+            onApply = { status = "已应用，电话会自动重启" },
             onReset = { status = "已恢复默认" },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -883,7 +891,8 @@ fun SuperCardPageContent(moduleId: String) {
         modApplyBar(
             applyText = "应用下面修改的全部",
             resetText = "恢复全部默认",
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.android.systemui"),
+            onApply = { status = "已应用，SystemUI 会自动重启" },
             onReset = {
                 scope.launch {
                     cardSlots.indices.forEach { ModConfigRepo.delete(moduleId, "card_${it}.png") }
@@ -997,7 +1006,8 @@ fun GameSidebarPageContent(moduleId: String) {
         )
 
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.vivo.gamecube"),
+            onApply = { status = "已应用，游戏魔盒会自动重启" },
             onReset = { status = "已恢复默认" },
         )
         if (status.isNotEmpty()) modNote(status)
