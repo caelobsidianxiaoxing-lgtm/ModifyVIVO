@@ -310,6 +310,7 @@ object ModConfigRepo {
         aspectW: Float,
         aspectH: Float,
         baseWidth: Int = 1440,
+        fadePercent: Int = 0,
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val src = ksuApp.contentResolver.openInputStream(uri)?.use {
@@ -320,6 +321,7 @@ object ModConfigRepo {
             val outH = (baseWidth * aspectH / aspectW).toInt().coerceAtLeast(1)
             val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
                 ?: return@runCatching false
+            if (fadePercent > 0) ImageProcessor.applyTopFade(processed, fadePercent)
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
             tmp.outputStream().use { processed.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

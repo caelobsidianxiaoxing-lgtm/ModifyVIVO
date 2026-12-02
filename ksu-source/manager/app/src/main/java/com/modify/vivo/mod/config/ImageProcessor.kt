@@ -86,6 +86,23 @@ object ImageProcessor {
         canvas.drawRect(0f, 0f, bitmap.width.toFloat(), h, paint)
     }
 
+    /** 顶部渐隐：strength 0-100 控制覆盖高度与不透明度 */
+    fun applyTopFade(bitmap: Bitmap, strength: Int) {
+        val pct = strength.coerceIn(0, 100)
+        if (pct <= 0) return
+        val h = bitmap.height.toFloat()
+        val fadeEnd = h * (pct / 100f) * 0.6f + h * 0.1f
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, fadeEnd,
+            intArrayOf(Color.argb(255, 255, 255, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, bitmap.width.toFloat(), fadeEnd, paint)
+    }
+
     /** 整体盖一层白色，0=原图，100=全白 */
     private fun applyAlpha(bitmap: Bitmap, alphaPct: Int) {
         val pct = alphaPct.coerceIn(0, 100)

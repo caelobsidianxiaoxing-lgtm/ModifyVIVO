@@ -704,7 +704,7 @@ fun SystemCardPageContent(moduleId: String) {
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f)) "卡片 A 已选择（已裁切）" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f, fadePercent = spread.toInt())) "卡片 A 已选择（已裁切 + 渐隐）" else "保存失败"
             reloadA()
         }
     }
