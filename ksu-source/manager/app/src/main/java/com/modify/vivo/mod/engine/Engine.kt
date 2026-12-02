@@ -271,6 +271,14 @@ object Engine {
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
 
+        // 关于本机：左侧小字（title）替换
+        if (resName == "title") {
+            val labels = ModFiles.readMap("device_info", "labels.txt")
+            if (labels.isNotEmpty()) {
+                labels[original.toString()]?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+
         // 关于本机：按同一行标题匹配（处理器、运行内存…）
         if (resName.contains("summary")) {
             val rows = ModFiles.readMap("device_info", "rows.txt")
