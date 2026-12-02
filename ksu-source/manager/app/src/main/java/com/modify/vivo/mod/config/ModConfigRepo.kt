@@ -344,4 +344,58 @@ object ModConfigRepo {
             ShellUtils.fastCmd(getRootShell(), cmd)
         }
     }
+
+    /** 强制截屏开关文件（目标进程读取，/data/bbkcore 可读） */
+    suspend fun setNoShot(enabled: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = "/data/bbkcore/modifyvivo"
+            if (enabled) {
+                ShellUtils.fastCmd(getRootShell(), "mkdir -p '$dir' && echo 1 > '$dir/noshot' && chmod 644 '$dir/noshot'")
+            } else {
+                ShellUtils.fastCmd(getRootShell(), "rm -f '$dir/noshot'")
+            }
+        }
+    }
+
+    suspend fun isNoShotEnabled(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            File("/data/bbkcore/modifyvivo/noshot").isFile
+        }.getOrDefault(false)
+    }
+
+    /** 隐藏/恢复 vivo·iQOO 品牌大字：改 ro.vivo.product.series 并写开机脚本 */
+    suspend fun setIqooHidden(hide: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            val series = if (hide) "vivo" else "IQOO"
+            val script = "/data/adb/service.d/zz_iqoo_hide.sh"
+            val cmd = buildString {
+                append("resetprop -n ro.vivo.product.series ").append(series)
+                if (hide) {
+                    append("; mkdir -p /data/adb/service.d")
+                    append("; printf '#!/system/bin/sh\\nresetprop -n ro.vivo.product.series vivo\\n' > ")
+                    append(script)
+                    append("; chmod 755 ").append(script)
+                } else {
+                    append("; rm -f ").append(script)
+                }
+            }
+            ShellUtils.fastCmd(getRootShell(), cmd)
+        }
+    }
+
+    /** 改型号大字：重置 ro.product.model 后重启设置 */
+    suspend fun setModelName(name: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (name.isNotBlank()) {
+                ShellUtils.fastCmd(getRootShell(), "resetprop -n ro.product.model '$name'")
+            }
+        }
+    }
+
+    /** 读取当前品牌属性，供 UI 显示 */
+    suspend fun currentSeries(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            ShellUtils.fastCmd(getRootShell(), "getprop ro.vivo.product.series").trim()
+        }.getOrDefault("")
+    }
 }

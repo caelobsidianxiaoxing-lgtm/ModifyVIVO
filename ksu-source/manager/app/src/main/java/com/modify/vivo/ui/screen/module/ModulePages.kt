@@ -661,6 +661,8 @@ fun DeviceInfoPageContent(moduleId: String) {
                     ModConfigRepo.write(moduleId, "rows.txt", valueLines)
                     ModConfigRepo.write(moduleId, "labels.txt", labelLines)
                     ModConfigRepo.write(moduleId, "device_name.txt", values["设备名称"].orEmpty())
+                    ModConfigRepo.setIqooHidden(hideLogo)
+                    values["型号名称"]?.takeIf { it.isNotBlank() }?.let { ModConfigRepo.setModelName(it) }
                     if (hideLogo) {
                         ModConfigRepo.write(moduleId, "hide_logo.on", "1")
                     } else {

@@ -1,5 +1,9 @@
 package com.modify.vivo.ui.screen.settings
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -110,6 +114,8 @@ fun SettingPagerMaterial(
                     )
                 )
             }
+
+            NoShotSegmented()
 
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
@@ -386,5 +392,27 @@ private fun TopBar(
         colors = expressiveTopAppBarColors(),
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         scrollBehavior = scrollBehavior
+    )
+}
+
+@Composable
+private fun NoShotSegmented() {
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isNoShotEnabled() }
+    SegmentedColumn(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+        content = listOf({
+            SegmentedSwitchItem(
+                icon = Icons.Filled.Visibility,
+                title = "强制截屏",
+                summary = "允许截图/录屏包含 FLAG_SECURE 窗口，重开目标应用生效",
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    enabled = checked
+                    scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setNoShot(checked) }
+                },
+            )
+        })
     )
 }

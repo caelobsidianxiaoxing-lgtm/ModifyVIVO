@@ -1,5 +1,10 @@
 package com.modify.vivo.ui.screen.settings
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -129,6 +134,8 @@ fun SettingPagerMiuix(
                             )
                         }
                     }
+
+                    NoShotCard()
 
                     Card(
                         modifier = Modifier
@@ -468,5 +475,27 @@ fun SettingPagerMiuix(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NoShotCard() {
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isNoShotEnabled() }
+    Card(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth(),
+    ) {
+        SwitchPreference(
+            title = "强制截屏",
+            summary = "允许截图/录屏包含 FLAG_SECURE 窗口，重开目标应用生效",
+            checked = enabled,
+            onCheckedChange = { checked ->
+                enabled = checked
+                scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setNoShot(checked) }
+            },
+        )
     }
 }

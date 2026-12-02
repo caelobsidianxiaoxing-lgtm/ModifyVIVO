@@ -22,6 +22,9 @@ interface FeatureModule {
     /** 是否需要接管窗口背景 */
     val windowBackground: Boolean get() = false
 
+    /** 是否需要安装通用监视器（纯窗口类功能可关掉，减轻负担） */
+    val needsMonitors: Boolean get() = true
+
     fun install() {}
 }
 
@@ -39,6 +42,7 @@ object ModuleRegistry {
             com.modify.vivo.mod.modules.SuperCardModule,
             com.modify.vivo.mod.modules.FingerprintModule,
             com.modify.vivo.mod.modules.DialpadModule,
+            com.modify.vivo.mod.modules.NoShotModule,
         )
     }
 
@@ -46,15 +50,21 @@ object ModuleRegistry {
         module.scopes + ModFiles.readList(module.id, "scope.txt")
 
     fun installFor(packageName: String, processName: String, classLoader: ClassLoader?) {
-        val matched = modules.filter { packageName in scopesOf(it) }
+        val matched = modules.filter { module ->
+            val scopes = scopesOf(module)
+            "*" in scopes || packageName in scopes
+        }
         if (matched.isEmpty()) return
 
         Engine.packageName = packageName
         Engine.processName = processName
+        Engine.classLoader = classLoader
         Engine.windowBgEnabled = matched.any { it.windowBackground }
 
-        runCatching { Engine.installMonitors(classLoader) }
-            .onFailure { ModLog.e("monitors install failed: $packageName", it) }
+        if (matched.any { it.needsMonitors }) {
+            runCatching { Engine.installMonitors(classLoader) }
+                .onFailure { ModLog.e("monitors install failed: $packageName", it) }
+        }
 
         matched.forEach { module ->
             runCatching {

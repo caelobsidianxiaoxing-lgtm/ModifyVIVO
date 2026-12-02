@@ -25,6 +25,7 @@ object Engine {
     @Volatile var packageName: String = ""
     @Volatile var processName: String = ""
     @Volatile var windowBgEnabled: Boolean = false
+    @Volatile var classLoader: ClassLoader? = null
     private var monitorsInstalled = false
 
     private val textHandlers = ConcurrentHashMap<String, MutableList<String>>()   // resName -> modules
@@ -233,6 +234,95 @@ object Engine {
             set(BitmapDrawable(view.resources, bitmap))
             if (view is ImageView) view.imageTintList = null
         }
+    }
+
+    /** 强制截屏：去 FLAG_SECURE（0x2000） */
+    fun installNoShot() {
+        val classLoader = Engine.classLoader
+        if (ModFiles.find("", "noshot") == null) {
+            ModLog.i("noshot: 未开启")
+            return
+        }
+
+        if (packageName == "android") {
+            hookSystemSecure(classLoader)
+        } else {
+            hookAppSecure(classLoader)
+        }
+    }
+
+    private fun hookAppSecure(cl: ClassLoader?) {
+        val clearFlags = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val flags = param.args?.getOrNull(0) as? Int ?: return
+                param.args[0] = flags and 0x2000.inv()
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(android.view.Window::class.java, "setFlags", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, clearFlags) }
+        Guard.protect { XposedHelpers.findAndHookMethod(android.view.Window::class.java, "addFlags", Int::class.javaPrimitiveType, clearFlags) }
+
+        val attrsCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val lp = param.args?.getOrNull(0) as? android.view.WindowManager.LayoutParams ?: return
+                lp.flags = lp.flags and 0x2000.inv()
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(android.view.Window::class.java, "setAttributes", android.view.WindowManager.LayoutParams::class.java, attrsCallback) }
+
+        val addViewCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val lp = param.args?.getOrNull(1) as? android.view.WindowManager.LayoutParams ?: return
+                lp.flags = lp.flags and 0x2000.inv()
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                "android.view.WindowManagerImpl", cl, "addView",
+                android.view.View::class.java, android.view.ViewGroup.LayoutParams::class.java, addViewCallback,
+            )
+        }
+
+        val surfaceCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                param.args[0] = false
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(android.view.SurfaceView::class.java, "setSecure", Boolean::class.javaPrimitiveType, surfaceCallback) }
+
+        val isSecureCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                if (param.result == true) param.result = false
+            }
+        }
+        Guard.protect { XposedHelpers.findAndHookMethod(android.view.Window::class.java, "isSecure", isSecureCallback) }
+        ModLog.i("noshot: app hooks installed")
+    }
+
+    private fun hookSystemSecure(cl: ClassLoader?) {
+        if (cl == null) return
+        val falseCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                if (param.result == true) param.result = false
+            }
+        }
+        listOf("isSecureLocked", "isSecure", "isSecureVisible").forEach { method ->
+            Guard.protect {
+                XposedHelpers.findAndHookMethod("com.android.server.wm.WindowState", cl, method, falseCallback)
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod("com.android.server.wm.DisplayContent", cl, "isSecure", falseCallback)
+        }
+        val attrsCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val lp = param.result as? android.view.WindowManager.LayoutParams ?: return
+                lp.flags = lp.flags and 0x2000.inv()
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod("com.android.server.wm.WindowState", cl, "getAttrs", attrsCallback)
+        }
+        ModLog.i("noshot: system hooks installed")
     }
 
     fun registerText(resName: String, module: String) {
