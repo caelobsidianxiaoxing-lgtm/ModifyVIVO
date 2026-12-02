@@ -122,11 +122,11 @@ fun SettingPagerMaterial(
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
                 content = listOf({
+                    val androidSettingsCtx = LocalContext.current
                     SegmentedListItem(
                         onClick = {
-                            val ctx = LocalContext.current
                             runCatching {
-                                ctx.startActivity(
+                                androidSettingsCtx.startActivity(
                                     android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
                                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )

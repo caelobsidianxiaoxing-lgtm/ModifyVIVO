@@ -139,6 +139,7 @@ fun SettingPagerMiuix(
 
                     NoShotCard()
                     UpdateFakeCard()
+                    val androidSettingsCtx = LocalContext.current
                     Card(
                         modifier = Modifier
                             .padding(top = 12.dp)
@@ -148,9 +149,8 @@ fun SettingPagerMiuix(
                             title = "打开原生 Android 设置",
                             summary = "跳转到系统原生设置界面",
                             onClick = {
-                                val ctx = LocalContext.current
                                 runCatching {
-                                    ctx.startActivity(
+                                    androidSettingsCtx.startActivity(
                                         android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
                                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                     )
