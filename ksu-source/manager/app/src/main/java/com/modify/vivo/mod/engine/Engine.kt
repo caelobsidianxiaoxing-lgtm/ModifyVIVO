@@ -124,6 +124,42 @@ object Engine {
         }
     }
 
+    private fun applyDeviceName(tv: TextView) {
+        if (ViewKit.idName(tv) != "title") return
+        if (tv.text?.toString()?.trim() != "设备名称") return
+
+        val name = ModFiles.readText("device_info", "device_name.txt")?.trim()
+        if (name.isNullOrEmpty()) return
+
+        val target = findSummaryView(tv) ?: return
+        if (target.text?.toString() != name) {
+            Guard.protect { target.text = name }
+        }
+    }
+
+    private fun findSummaryView(anchor: View): TextView? {
+        var parent: View? = anchor
+        repeat(4) {
+            parent = parent?.parent as? View ?: return null
+            val group = parent as? ViewGroup ?: return null
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child is TextView && child !== anchor &&
+                    ViewKit.idName(child)?.contains("summary") == true
+                ) return child
+                if (child is ViewGroup) {
+                    for (j in 0 until child.childCount) {
+                        val inner = child.getChildAt(j)
+                        if (inner is TextView &&
+                            ViewKit.idName(inner)?.contains("summary") == true
+                        ) return inner
+                    }
+                }
+            }
+        }
+        return null
+    }
+
     private fun replaceIconByViewId(iv: ImageView) {
         val resName = ViewKit.idName(iv) ?: return
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
@@ -173,6 +209,7 @@ object Engine {
             is TextView -> {
                 val text = view.text ?: return
                 replaceText(view, text)?.let { view.text = it }
+                applyDeviceName(view)
                 applyTextAlpha(view)
             }
             is ImageView -> {
@@ -224,6 +261,14 @@ object Engine {
     private fun replaceIcon(iv: ImageView, resId: Int) {
         val resName = ViewKit.resName(iv, resId) ?: return
         Probe.logIcon(iv, resName)
+
+        // 隐藏 vivo / iQOO 标识
+        if (ModFiles.find("device_info", "hide_logo.on") != null &&
+            resName.contains("logo", ignoreCase = true)
+        ) {
+            Guard.protect { iv.visibility = View.GONE }
+            return
+        }
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         val map = iconMap(module)
         val target = map[resName] ?: map[resName.substringAfterLast('/')] ?: resName.substringAfterLast('/')

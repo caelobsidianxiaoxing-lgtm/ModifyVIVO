@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.modify.vivo.ui.LocalUiMode
+import kotlinx.coroutines.launch
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
@@ -244,14 +245,29 @@ fun modApplyBar(
     onApply: () -> Unit,
     onReset: () -> Unit,
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val doApply = {
+        onApply()
+        scope.launch {
+            com.modify.vivo.mod.config.ModConfigRepo.restartApps(
+                "com.android.settings",
+                "com.android.contacts",
+                "com.android.phone",
+                "com.android.systemui",
+                "com.bbk.launcher2",
+                "com.bbk.updater",
+                "com.vivo.gamecube",
+            )
+        }
+    }
     if (LocalUiMode.current == UiMode.Miuix) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiuixTextButton(text = applyText, onClick = onApply, modifier = Modifier.fillMaxWidth())
+            MiuixTextButton(text = applyText, onClick = doApply, modifier = Modifier.fillMaxWidth())
             MiuixTextButton(text = resetText, onClick = onReset, modifier = Modifier.fillMaxWidth())
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(applyText) }
+            Button(onClick = doApply, modifier = Modifier.fillMaxWidth()) { Text(applyText) }
             TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text(resetText) }
         }
     }

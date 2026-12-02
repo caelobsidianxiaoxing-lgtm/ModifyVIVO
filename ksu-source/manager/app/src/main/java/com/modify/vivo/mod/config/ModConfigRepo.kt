@@ -336,4 +336,12 @@ object ModConfigRepo {
             true
         }.getOrDefault(false)
     }
+
+    /** 应用配置后强停目标应用，让 Hook 重新加载 */
+    suspend fun restartApps(vararg packages: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val cmd = packages.joinToString("; ") { "am force-stop $it" }
+            ShellUtils.fastCmd(getRootShell(), cmd)
+        }
+    }
 }

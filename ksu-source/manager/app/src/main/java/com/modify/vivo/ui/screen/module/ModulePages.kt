@@ -586,27 +586,53 @@ private val aboutFields = listOf(
 
 @Composable
 fun DeviceInfoPageContent(moduleId: String) {
+    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
+    var deviceName by remember { mutableStateOf(UiPrefs.str(moduleId, "device_name")) }
+    var hideLogo by remember { mutableStateOf(UiPrefs.bool(moduleId, "hide_logo", false)) }
+
+    LaunchedEffect(moduleId) {
+        val saved = ModConfigRepo.read(moduleId, "device_name.txt").trim()
+        if (saved.isNotEmpty() && deviceName.isEmpty()) deviceName = saved
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modNote("只替换显示文字，不改设备真实信息；每项填左侧小字与右侧大字，留空表示不改")
-        aboutFields.forEach { (key, label) ->
-            var small by remember { mutableStateOf(UiPrefs.str(moduleId, "${key}_small")) }
-            var big by remember { mutableStateOf(UiPrefs.str(moduleId, "${key}_big")) }
-            modHeader(label)
-            modTextFieldRow("左侧小字", small, "留空则不改") {
-                small = it; UiPrefs.put(moduleId, "${key}_small", it)
-            }
-            modTextFieldRow("右侧大字", big, "留空则不改") {
-                big = it; UiPrefs.put(moduleId, "${key}_big", it)
-            }
+        modNote("设备名称只改「关于本机」里显示的名字，不改真实信息")
+        modTextFieldRow("设备名称", deviceName, "留空则使用系统原名") {
+            deviceName = it
+            UiPrefs.put(moduleId, "device_name", it)
         }
+
+        modSwitchRow(
+            title = "隐藏 VIVO / iQOO 标识",
+            summary = "隐藏关于本机页顶部的品牌 logo",
+            checked = hideLogo,
+        ) {
+            hideLogo = it
+            UiPrefs.put(moduleId, "hide_logo", it)
+        }
+
         modApplyBar(
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            onApply = {
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "device_name.txt", deviceName.trim())
+                    if (hideLogo) {
+                        ModConfigRepo.write(moduleId, "hide_logo.on", "1")
+                    } else {
+                        ModConfigRepo.delete(moduleId, "hide_logo.on")
+                    }
+                    status = "已应用，设置会自动重启"
+                }
+            },
             resetText = "恢复原样",
             onReset = {
-                aboutFields.forEach { (key, _) ->
-                    UiPrefs.put(moduleId, "${key}_small", "")
-                    UiPrefs.put(moduleId, "${key}_big", "")
+                deviceName = ""
+                hideLogo = false
+                UiPrefs.put(moduleId, "device_name", "")
+                UiPrefs.put(moduleId, "hide_logo", false)
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "device_name.txt")
+                    ModConfigRepo.delete(moduleId, "hide_logo.on")
                 }
                 status = "已恢复原样"
             },
