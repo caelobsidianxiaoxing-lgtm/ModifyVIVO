@@ -370,16 +370,17 @@ object ModConfigRepo {
             val script = "/data/adb/service.d/zz_iqoo_hide.sh"
             val cmd = buildString {
                 append("resetprop -n ro.vivo.product.series ").append(series)
+                append("; resetprop -n persist.vivo.product.series ").append(series)
                 if (hide) {
                     append("; mkdir -p /data/adb/service.d")
-                    append("; printf '#!/system/bin/sh\\nresetprop -n ro.vivo.product.series vivo\\n' > ")
+                    append("; printf '#!/system/bin/sh\\n/data/adb/ksu/bin/resetprop -n ro.vivo.product.series vivo\\n' > ")
                     append(script)
                     append("; chmod 755 ").append(script)
                 } else {
                     append("; rm -f ").append(script)
                 }
             }
-            ShellUtils.fastCmd(getRootShell(), cmd)
+            ShellUtils.fastCmd(getRootShell(), "PATH=/data/adb/ksu/bin:$PATH; " + cmd)
         }
     }
 
@@ -387,7 +388,12 @@ object ModConfigRepo {
     suspend fun setModelName(name: String) = withContext(Dispatchers.IO) {
         runCatching {
             if (name.isNotBlank()) {
-                ShellUtils.fastCmd(getRootShell(), "resetprop -n ro.product.model '$name'")
+                ShellUtils.fastCmd(
+                    getRootShell(),
+                    "PATH=/data/adb/ksu/bin:$PATH; " +
+                        "resetprop -n ro.vivo.market.name '$name'; " +
+                        "resetprop -n ro.product.model '$name'",
+                )
             }
         }
     }
