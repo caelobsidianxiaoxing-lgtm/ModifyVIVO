@@ -169,14 +169,20 @@ object Engine {
 
     private fun findTitleView(anchor: View): TextView? {
         var parent: View? = anchor
-        repeat(4) {
+        repeat(6) {
             parent = parent?.parent as? View ?: return null
             val group = parent as? ViewGroup ?: return null
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
-                if (child is TextView && child !== anchor &&
-                    ViewKit.idName(child) == "title"
-                ) return child
+                if (child is TextView && child !== anchor && ViewKit.idName(child) == "title") {
+                    return child
+                }
+                if (child is ViewGroup) {
+                    for (j in 0 until child.childCount) {
+                        val inner = child.getChildAt(j)
+                        if (inner is TextView && ViewKit.idName(inner) == "title") return inner
+                    }
+                }
             }
         }
         return null
@@ -271,11 +277,20 @@ object Engine {
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
 
-        // 关于本机：左侧小字（title）替换
+        // 关于本机：左侧小字（title）替换，并同步刷新同一行的值
         if (resName == "title") {
             val labels = ModFiles.readMap("device_info", "labels.txt")
-            if (labels.isNotEmpty()) {
-                labels[original.toString()]?.takeIf { it.isNotBlank() }?.let { return it }
+            val rows = ModFiles.readMap("device_info", "rows.txt")
+            val key = original.toString().trim()
+            val newLabel = labels[key]?.takeIf { it.isNotBlank() }
+            if (newLabel != null) {
+                rows[key]?.takeIf { it.isNotBlank() }?.let { value ->
+                    Guard.protect { findSummaryView(tv)?.text = value }
+                }
+                return newLabel
+            }
+            rows[key]?.takeIf { it.isNotBlank() }?.let { value ->
+                Guard.protect { findSummaryView(tv)?.text = value }
             }
         }
 
@@ -286,6 +301,12 @@ object Engine {
                 val title = findTitleView(tv)?.text?.toString()?.trim()
                 if (title != null) {
                     rows[title]?.takeIf { it.isNotEmpty() }?.let { return it }
+                    // 标题可能已被 labels.txt 改名，反查原始字段名
+                    val labels = ModFiles.readMap("device_info", "labels.txt")
+                    val origin = labels.entries.firstOrNull { it.value == title }?.key
+                    if (origin != null) {
+                        rows[origin]?.takeIf { it.isNotEmpty() }?.let { return it }
+                    }
                 }
             }
         }
