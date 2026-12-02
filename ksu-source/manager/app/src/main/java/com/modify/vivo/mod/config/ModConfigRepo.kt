@@ -380,7 +380,7 @@ object ModConfigRepo {
                     append("; rm -f ").append(script)
                 }
             }
-            ShellUtils.fastCmd(getRootShell(), "PATH=/data/adb/ksu/bin:$PATH; " + cmd)
+            ShellUtils.fastCmd(getRootShell(), "PATH=/data/adb/ksu/bin:\$PATH; " + cmd)
         }
     }
 
@@ -390,7 +390,7 @@ object ModConfigRepo {
             if (name.isNotBlank()) {
                 ShellUtils.fastCmd(
                     getRootShell(),
-                    "PATH=/data/adb/ksu/bin:$PATH; " +
+                    "PATH=/data/adb/ksu/bin:\$PATH; " +
                         "resetprop -n ro.vivo.market.name '$name'; " +
                         "resetprop -n ro.product.model '$name'",
                 )
