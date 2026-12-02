@@ -384,17 +384,38 @@ object ModConfigRepo {
         }
     }
 
-    /** 改型号大字：重置 ro.product.model 后重启设置 */
+    /** 改型号大字：先保存原始值，再改属性 */
     suspend fun setModelName(name: String) = withContext(Dispatchers.IO) {
         runCatching {
-            if (name.isNotBlank()) {
+            if (name.isBlank()) return@runCatching
+            val origFile = File(ksuApp.filesDir, "orig_market_name.txt")
+            if (!origFile.isFile) {
+                val origin = ShellUtils.fastCmd(getRootShell(), "getprop ro.vivo.market.name").trim()
+                if (origin.isNotEmpty()) origFile.writeText(origin)
+            }
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "PATH=/data/adb/ksu/bin:\$PATH; " +
+                    "resetprop -n ro.vivo.market.name '$name'; " +
+                    "resetprop -n ro.product.model '$name'",
+            )
+        }
+    }
+
+    /** 恢复原始型号 */
+    suspend fun restoreModelName() = withContext(Dispatchers.IO) {
+        runCatching {
+            val origFile = File(ksuApp.filesDir, "orig_market_name.txt")
+            val origin = if (origFile.isFile) origFile.readText().trim() else ""
+            if (origin.isNotEmpty()) {
                 ShellUtils.fastCmd(
                     getRootShell(),
                     "PATH=/data/adb/ksu/bin:\$PATH; " +
-                        "resetprop -n ro.vivo.market.name '$name'; " +
-                        "resetprop -n ro.product.model '$name'",
+                        "resetprop -n ro.vivo.market.name '$origin'; " +
+                        "resetprop -n ro.product.model '$origin'",
                 )
             }
+            origFile.delete()
         }
     }
 

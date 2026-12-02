@@ -639,14 +639,14 @@ fun DeviceInfoPageContent(moduleId: String) {
             modHeader(field)
             modTextFieldRow(
                 label = "左侧大字",
-                value = labels[field].orEmpty(),
-                placeholder = "默认：$field",
-            ) { labels[field] = it }
-            modTextFieldRow(
-                label = "右侧小字",
                 value = values[field].orEmpty(),
                 placeholder = "留空则不改",
             ) { values[field] = it }
+            modTextFieldRow(
+                label = "右侧小字",
+                value = labels[field].orEmpty(),
+                placeholder = "默认：$field",
+            ) { labels[field] = it }
         }
 
         modApplyBar(
@@ -682,6 +682,8 @@ fun DeviceInfoPageContent(moduleId: String) {
                     ModConfigRepo.delete(moduleId, "labels.txt")
                     ModConfigRepo.delete(moduleId, "device_name.txt")
                     ModConfigRepo.delete(moduleId, "hide_logo.on")
+                    ModConfigRepo.restoreModelName()
+                    ModConfigRepo.setIqooHidden(false)
                 }
                 status = "已恢复原样"
             },
@@ -759,7 +761,7 @@ fun FingerprintPageContent(moduleId: String) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg.png")) "已选择" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "bg.png", 1f, 1f, 1080)) "已选择（已裁切）" else "保存失败"
             reload()
         }
     }

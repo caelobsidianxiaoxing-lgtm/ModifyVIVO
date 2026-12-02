@@ -214,6 +214,12 @@ object Engine {
 
     private fun replaceIconByViewId(iv: ImageView) {
         val resName = ViewKit.idName(iv) ?: return
+        if (ModFiles.find("device_info", "hide_logo.on") != null &&
+            resName.contains("logo", ignoreCase = true)
+        ) {
+            Guard.protect { iv.visibility = View.GONE }
+            return
+        }
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         applyImage(iv, module, resName) { drawable -> iv.setImageDrawable(drawable) }
     }
@@ -355,6 +361,7 @@ object Engine {
             }
             is ImageView -> {
                 if (view.id != View.NO_ID) replaceIcon(view, view.id)
+                applyAvatar(view)
                 applyAlpha(view)
             }
             else -> {
@@ -416,6 +423,18 @@ object Engine {
             if (!newText.isNullOrEmpty()) return newText
         }
         return null
+    }
+
+    /** 账号头像：按控件 id 关键词替换 account/avatar.png */
+    private fun applyAvatar(iv: ImageView) {
+        val id = ViewKit.idName(iv)?.lowercase() ?: return
+        if (!(id.contains("avatar") || id.contains("portrait") || id.contains("head"))) return
+        val file = AssetLocator.find("account", "avatar.png") ?: return
+        val bitmap = ModImages.load(file) ?: return
+        Guard.protect {
+            iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
+            iv.imageTintList = null
+        }
     }
 
     private fun applyTextAlpha(tv: TextView) {
@@ -593,6 +612,7 @@ object WindowBg {
             ?: return
         val bitmap = ModImages.load(file) ?: return
         val drawable = BitmapDrawable(activity.resources, bitmap)
+        drawable.setGravity(android.view.Gravity.FILL)
         ModFiles.readInt(module, "alpha.txt")?.let { drawable.alpha = it.coerceIn(0, 255) }
         Guard.protect {
             Originals.save(activity.window.decorView, "background", activity.window.decorView.background)

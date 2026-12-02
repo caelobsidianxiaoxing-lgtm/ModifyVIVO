@@ -10,6 +10,8 @@ object NoShotModule : FeatureModule {
     override val needsMonitors = false
 
     override fun install() {
+        // 不要在 ModifyVIVO 自己进程里装，否则会把自己的窗口/对话框 Hook 坏掉
+        if (Engine.packageName == "com.modify.vivo") return
         Engine.installNoShot()
     }
 }
