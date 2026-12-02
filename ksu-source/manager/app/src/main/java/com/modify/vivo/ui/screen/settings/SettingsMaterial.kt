@@ -116,6 +116,7 @@ fun SettingPagerMaterial(
             }
 
             NoShotSegmented()
+            UpdateFakeSegmented()
 
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
@@ -411,6 +412,28 @@ private fun NoShotSegmented() {
                 onCheckedChange = { checked ->
                     enabled = checked
                     scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setNoShot(checked) }
+                },
+            )
+        })
+    )
+}
+
+@Composable
+private fun UpdateFakeSegmented() {
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdateFakeEnabled() }
+    SegmentedColumn(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+        content = listOf({
+            SegmentedSwitchItem(
+                icon = Icons.Filled.SystemUpdate,
+                title = "系统升级伪装",
+                summary = "版本号显示 999.99，并隐藏升级红点（不会真的升级）",
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    enabled = checked
+                    scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
                 },
             )
         })

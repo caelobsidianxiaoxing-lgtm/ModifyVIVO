@@ -427,4 +427,19 @@ object ModConfigRepo {
             ShellUtils.fastCmd(getRootShell(), "getprop ro.vivo.product.series").trim()
         }.getOrDefault("")
     }
+
+    /** 系统升级伪装开关（写入目标进程可读的目录） */
+    suspend fun setUpdateFake(enabled: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (enabled) {
+                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo/update_fake && echo 1 > /data/bbkcore/modifyvivo/update_fake/on && chmod 644 /data/bbkcore/modifyvivo/update_fake/on")
+            } else {
+                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/update_fake/on")
+            }
+        }
+    }
+
+    suspend fun isUpdateFakeEnabled(): Boolean = withContext(Dispatchers.IO) {
+        runCatching { File("/data/bbkcore/modifyvivo/update_fake/on").isFile }.getOrDefault(false)
+    }
 }

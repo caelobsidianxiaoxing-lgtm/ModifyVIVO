@@ -352,6 +352,13 @@ object Engine {
     // ------------------------------------------------------------ 应用
 
     private fun onView(view: View) {
+        // 系统升级页红点 / NEW 标记
+        if (packageName == "com.bbk.updater" && ModFiles.find("update_fake", "on") != null) {
+            val id = ViewKit.idName(view)?.lowercase().orEmpty()
+            if (id.contains("red") || id.contains("dot") || id.contains("badge") || id.contains("new_tip")) {
+                Guard.protect { view.visibility = View.GONE }
+            }
+        }
         when (view) {
             is TextView -> {
                 val text = view.text ?: return
@@ -373,6 +380,16 @@ object Engine {
 
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
+
+        // 系统升级：伪装版本号 999.99
+        if (packageName == "com.bbk.updater" &&
+            ModFiles.find("update_fake", "on") != null
+        ) {
+            val text = original.toString().trim()
+            if (text.matches(Regex("\\d+\\.\\d+(\\.\\d+)?([-_].*)?")) && text.length <= 24) {
+                return "999.99"
+            }
+        }
 
         // 关于本机：左侧小字（title）替换，并同步刷新同一行的值
         if (resName == "title") {

@@ -137,6 +137,7 @@ fun SettingPagerMiuix(
                     }
 
                     NoShotCard()
+                    UpdateFakeCard()
 
                     Card(
                         modifier = Modifier
@@ -496,6 +497,28 @@ private fun NoShotCard() {
             onCheckedChange = { checked ->
                 enabled = checked
                 scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setNoShot(checked) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun UpdateFakeCard() {
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdateFakeEnabled() }
+    Card(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth(),
+    ) {
+        SwitchPreference(
+            title = "系统升级伪装",
+            summary = "版本号显示 999.99，并隐藏升级红点（不会真的升级）",
+            checked = enabled,
+            onCheckedChange = { checked ->
+                enabled = checked
+                scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
             },
         )
     }
