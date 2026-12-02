@@ -1,5 +1,7 @@
 package com.modify.vivo.ui.screen.settings
 
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +119,25 @@ fun SettingPagerMaterial(
 
             NoShotSegmented()
             UpdateFakeSegmented()
+            SegmentedColumn(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+                content = listOf({
+                    SegmentedListItem(
+                        onClick = {
+                            val ctx = LocalContext.current
+                            runCatching {
+                                ctx.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        headlineContent = { Text("打开原生 Android 设置") },
+                        supportingContent = { Text("跳转到系统原生设置界面") },
+                        leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    )
+                })
+            )
 
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),

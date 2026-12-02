@@ -426,6 +426,7 @@ fun MenuTextPageContent(moduleId: String) {
     }
 
     var editingKey by remember { mutableStateOf<String?>(null) }
+    var editOrigin by remember { mutableStateOf("") }
     var editValue by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -472,12 +473,25 @@ fun MenuTextPageContent(moduleId: String) {
             onValueChangeFinished = { UiPrefs.put(moduleId, "text_opacity", opacity) },
         )
 
-        modHeader("文字效果预览")
-        Column(modifier = Modifier.padding(8.dp)) {
-            Text("设置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.alpha(opacity / 100f))
-            Text("WLAN", fontSize = 15.sp, modifier = Modifier.alpha(opacity / 100f))
+        modHeader("添加条目")
+        modNote("填写设置里能看到的准确文字，替换成你要的内容；留空的新文字表示删除该条")
+
+        overrides.forEach { (origin, target) ->
+            modActionRow(
+                title = origin,
+                summary = if (target.isBlank()) "→ （清空）" else "→ $target",
+                onClick = {
+                    editingKey = origin
+                    editOrigin = origin
+                    editValue = target
+                },
+            )
         }
+        modActionRow("添加一条", "输入准确文本 → 替换内容", {
+            editingKey = ""
+            editOrigin = ""
+            editValue = ""
+        })
 
         modApplyBar(
             applyText = "应用",
@@ -548,18 +562,30 @@ fun MenuTextPageContent(moduleId: String) {
         androidx.compose.material3.MaterialTheme(colorScheme = scheme) {
         AlertDialog(
             onDismissRequest = { editingKey = null },
-            title = { Text("修改「$key」") },
+            title = { Text(if (key.isBlank()) "添加条目" else "修改「$key」") },
             text = {
-                OutlinedTextField(
-                    value = editValue,
-                    onValueChange = { editValue = it },
-                    label = { Text("改成（留空=系统原文）") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editOrigin,
+                        onValueChange = { editOrigin = it },
+                        label = { Text("设置里的原文（准确文本）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editValue,
+                        onValueChange = { editValue = it },
+                        label = { Text("改成（留空=删除该条）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (editValue.isBlank()) overrides.remove(key) else overrides[key] = editValue.trim()
+                    val origin = editOrigin.trim()
+                    if (origin.isNotEmpty()) {
+                        if (editValue.isBlank()) overrides.remove(origin)
+                        else overrides[origin] = editValue.trim()
+                    }
                     editingKey = null
                 }) { Text("确定") }
             },

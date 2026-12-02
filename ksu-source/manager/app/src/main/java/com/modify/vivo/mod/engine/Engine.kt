@@ -386,7 +386,7 @@ object Engine {
             ModFiles.find("update_fake", "on") != null
         ) {
             val text = original.toString().trim()
-            if (text.matches(Regex("\\d+\\.\\d+(\\.\\d+)?([-_].*)?")) && text.length <= 24) {
+            if (text.matches(Regex("\\d+\\.\\d+\\.\\d+([-_].*)?")) && text.length <= 24) {
                 return "999.99"
             }
         }

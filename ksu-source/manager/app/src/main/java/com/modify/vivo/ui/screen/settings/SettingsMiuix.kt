@@ -1,5 +1,6 @@
 package com.modify.vivo.ui.screen.settings
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
@@ -138,6 +139,25 @@ fun SettingPagerMiuix(
 
                     NoShotCard()
                     UpdateFakeCard()
+                    Card(
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        ArrowPreference(
+                            title = "打开原生 Android 设置",
+                            summary = "跳转到系统原生设置界面",
+                            onClick = {
+                                val ctx = LocalContext.current
+                                runCatching {
+                                    ctx.startActivity(
+                                        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                        )
+                    }
 
                     Card(
                         modifier = Modifier
