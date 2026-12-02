@@ -81,6 +81,36 @@ object Engine {
             XposedHelpers.findAndHookMethod(TextView::class.java, "setHint", CharSequence::class.java, textCallback)
         }
 
+        val textResCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val tv = param.thisObject as? TextView ?: return
+                val resId = param.args?.getOrNull(0) as? Int ?: return
+                Guard.protect {
+                    val origin = runCatching { tv.resources.getString(resId) }.getOrNull() ?: return@protect
+                    replaceText(tv, origin)?.let { tv.text = it }
+                }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(TextView::class.java, "setText", Int::class.javaPrimitiveType, textResCallback)
+        }
+
+        val textBufferCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val tv = param.thisObject as? TextView ?: return
+                val original = param.args?.getOrNull(0) as? CharSequence ?: return
+                Guard.protect {
+                    replaceText(tv, original)?.let { param.args[0] = it }
+                }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                TextView::class.java, "setText", CharSequence::class.java,
+                android.widget.TextView.BufferType::class.java, textBufferCallback,
+            )
+        }
+
         // 4) ImageView.setImageResource（after 替换）
         val iconCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
@@ -135,6 +165,21 @@ object Engine {
         if (target.text?.toString() != name) {
             Guard.protect { target.text = name }
         }
+    }
+
+    private fun findTitleView(anchor: View): TextView? {
+        var parent: View? = anchor
+        repeat(4) {
+            parent = parent?.parent as? View ?: return null
+            val group = parent as? ViewGroup ?: return null
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child is TextView && child !== anchor &&
+                    ViewKit.idName(child) == "title"
+                ) return child
+            }
+        }
+        return null
     }
 
     private fun findSummaryView(anchor: View): TextView? {
@@ -225,6 +270,18 @@ object Engine {
 
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
+
+        // 关于本机：按同一行标题匹配（处理器、运行内存…）
+        if (resName.contains("summary")) {
+            val rows = ModFiles.readMap("device_info", "rows.txt")
+            if (rows.isNotEmpty()) {
+                val title = findTitleView(tv)?.text?.toString()?.trim()
+                if (title != null) {
+                    rows[title]?.takeIf { it.isNotEmpty() }?.let { return it }
+                }
+            }
+        }
+
         val modules = candidates(textHandlers, resName)
         if (modules.isEmpty()) return null
 

@@ -584,23 +584,41 @@ private val aboutFields = listOf(
     "battery" to "电池容量",
 )
 
+private val deviceFields = listOf(
+    "设备名称",
+    "型号名称",
+    "处理器",
+    "运行内存",
+    "手机存储",
+    "存储压缩",
+    "芯片",
+    "电池容量",
+)
+
 @Composable
 fun DeviceInfoPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
-    var deviceName by remember { mutableStateOf(UiPrefs.str(moduleId, "device_name")) }
     var hideLogo by remember { mutableStateOf(UiPrefs.bool(moduleId, "hide_logo", false)) }
+    val values = remember { mutableStateMapOf<String, String>() }
 
     LaunchedEffect(moduleId) {
-        val saved = ModConfigRepo.read(moduleId, "device_name.txt").trim()
-        if (saved.isNotEmpty() && deviceName.isEmpty()) deviceName = saved
+        values.clear()
+        ModConfigRepo.read(moduleId, "rows.txt").lineSequence().forEach { line ->
+            val i = line.indexOf("==>")
+            if (i > 0) values[line.substring(0, i).trim()] = line.substring(i + 3).trim()
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modNote("设备名称只改「关于本机」里显示的名字，不改真实信息")
-        modTextFieldRow("设备名称", deviceName, "留空则使用系统原名") {
-            deviceName = it
-            UiPrefs.put(moduleId, "device_name", it)
+        modNote("按「关于本机」里的字段名填写新内容，留空保持系统原值")
+
+        deviceFields.forEach { field ->
+            modTextFieldRow(
+                label = field,
+                value = values[field].orEmpty(),
+                placeholder = "留空则不改",
+            ) { values[field] = it }
         }
 
         modSwitchRow(
@@ -615,7 +633,15 @@ fun DeviceInfoPageContent(moduleId: String) {
         modApplyBar(
             onApply = {
                 scope.launch {
-                    ModConfigRepo.write(moduleId, "device_name.txt", deviceName.trim())
+                    val lines = values.entries
+                        .filter { it.value.isNotBlank() }
+                        .joinToString("\n") { "${it.key}==>${it.value}" }
+                    ModConfigRepo.write(moduleId, "rows.txt", lines)
+                    ModConfigRepo.write(
+                        moduleId,
+                        "device_name.txt",
+                        values["设备名称"].orEmpty(),
+                    )
                     if (hideLogo) {
                         ModConfigRepo.write(moduleId, "hide_logo.on", "1")
                     } else {
@@ -626,11 +652,11 @@ fun DeviceInfoPageContent(moduleId: String) {
             },
             resetText = "恢复原样",
             onReset = {
-                deviceName = ""
+                values.clear()
                 hideLogo = false
-                UiPrefs.put(moduleId, "device_name", "")
                 UiPrefs.put(moduleId, "hide_logo", false)
                 scope.launch {
+                    ModConfigRepo.delete(moduleId, "rows.txt")
                     ModConfigRepo.delete(moduleId, "device_name.txt")
                     ModConfigRepo.delete(moduleId, "hide_logo.on")
                 }
