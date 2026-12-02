@@ -44,6 +44,7 @@ object ModuleRegistry {
             com.modify.vivo.mod.modules.DialpadModule,
             com.modify.vivo.mod.modules.NoShotModule,
             com.modify.vivo.mod.modules.UpdateFakeModule,
+            com.modify.vivo.mod.modules.StatusTextModule,
         )
     }
 

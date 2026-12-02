@@ -214,12 +214,6 @@ object Engine {
 
     private fun replaceIconByViewId(iv: ImageView) {
         val resName = ViewKit.idName(iv) ?: return
-        if (ModFiles.find("device_info", "hide_logo.on") != null &&
-            resName.contains("logo", ignoreCase = true)
-        ) {
-            Guard.protect { iv.visibility = View.GONE }
-            return
-        }
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         applyImage(iv, module, resName) { drawable -> iv.setImageDrawable(drawable) }
     }
@@ -473,14 +467,6 @@ object Engine {
     private fun replaceIcon(iv: ImageView, resId: Int) {
         val resName = ViewKit.resName(iv, resId) ?: return
         Probe.logIcon(iv, resName)
-
-        // 隐藏 vivo / iQOO 标识
-        if (ModFiles.find("device_info", "hide_logo.on") != null &&
-            resName.contains("logo", ignoreCase = true)
-        ) {
-            Guard.protect { iv.visibility = View.GONE }
-            return
-        }
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         val map = iconMap(module)
         val target = map[resName] ?: map[resName.substringAfterLast('/')] ?: resName.substringAfterLast('/')
@@ -630,7 +616,9 @@ object WindowBg {
         val bitmap = ModImages.load(file) ?: return
         val drawable = BitmapDrawable(activity.resources, bitmap)
         drawable.setGravity(android.view.Gravity.FILL)
-        ModFiles.readInt(module, "alpha.txt")?.let { drawable.alpha = it.coerceIn(0, 255) }
+        // 不要用 alpha.txt（那是图片效果的 0-100），否则 0 会让窗口全透明、露出桌面
+        val winAlpha = ModFiles.readInt(module, "window_alpha.txt") ?: 255
+        drawable.alpha = winAlpha.coerceIn(0, 255)
         Guard.protect {
             Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
             activity.window.setBackgroundDrawable(drawable)

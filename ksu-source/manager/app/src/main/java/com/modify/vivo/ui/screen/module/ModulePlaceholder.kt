@@ -1,5 +1,6 @@
 package com.modify.vivo.ui.screen.module
 
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -82,6 +83,12 @@ private val moduleEntries = listOf(
         icon = Icons.Filled.AccountCircle,
         title = "账号区文字与头像",
         summary = "自定义顶部两行文字，以及左侧头像（上传后自动裁切为圆形）。",
+    ),
+    ModuleEntry(
+        id = "status_text",
+        icon = Icons.Filled.Subtitles,
+        title = "修改右侧小字",
+        summary = "已开启 / 已连接 / 已关闭 等状态文字统一替换。",
     ),
     ModuleEntry(
         id = "menu_text",

@@ -1053,3 +1053,96 @@ private fun framePreview(label: String, alpha: Float) {
         }
     }
 }
+
+private val statusPresets = listOf(
+    "已开启", "已关闭", "已连接", "未连接", "已配对", "未配对",
+    "已启用", "已停用", "已保存", "未设置",
+)
+
+@Composable
+fun StatusTextPageContent(moduleId: String) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+    val values = remember { mutableStateMapOf<String, String>() }
+    var editingKey by remember { mutableStateOf<String?>(null) }
+    var editValue by remember { mutableStateOf("") }
+
+    LaunchedEffect(moduleId) {
+        values.clear()
+        ModConfigRepo.read(moduleId, "texts.txt").lineSequence().forEach { line ->
+            val i = line.indexOf("==>")
+            if (i > 0) values[line.substring(0, i).trim()] = line.substring(i + 3).trim()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        modNote("把状态类小字统一改成同一个值，例如全部改成「已开启」")
+
+        modHeader("常用状态")
+        statusPresets.forEach { preset ->
+            modActionRow(
+                title = preset,
+                summary = values[preset]?.let { "→ $it" } ?: "未修改",
+                onClick = {
+                    editingKey = preset
+                    editValue = values[preset].orEmpty()
+                },
+            )
+        }
+
+        modActionRow("自定义条目", "输入任意状态原文 → 新文字", {
+            editingKey = ""
+            editValue = ""
+        })
+
+        modApplyBar(
+            onApply = {
+                scope.launch {
+                    val lines = values.entries
+                        .filter { it.key.isNotBlank() && it.value.isNotBlank() }
+                        .joinToString("\n") { "${it.key}==>${it.value}" }
+                    ModConfigRepo.write(moduleId, "texts.txt", lines)
+                    status = "已应用，设置会自动重启"
+                }
+            },
+            resetText = "全部恢复",
+            onReset = {
+                values.clear()
+                scope.launch { ModConfigRepo.write(moduleId, "texts.txt", "") }
+                status = "已恢复默认"
+            },
+        )
+        if (status.isNotEmpty()) modNote(status)
+    }
+
+    editingKey?.let { key ->
+        AlertDialog(
+            onDismissRequest = { editingKey = null },
+            title = { Text(if (key.isBlank()) "自定义条目" else "修改「$key」") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = key,
+                        onValueChange = { editingKey = it },
+                        label = { Text("原文") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editValue,
+                        onValueChange = { editValue = it },
+                        label = { Text("改成（留空=不改）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val k = key.trim()
+                    if (k.isNotEmpty() && editValue.isNotBlank()) values[k] = editValue.trim()
+                    editingKey = null
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { editingKey = null }) { Text("取消") } },
+        )
+    }
+}

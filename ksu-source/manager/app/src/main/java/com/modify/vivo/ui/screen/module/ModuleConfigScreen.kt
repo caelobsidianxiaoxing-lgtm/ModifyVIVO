@@ -47,6 +47,7 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
             "game_sidebar" -> GameSidebarPageContent(moduleId)
             "account" -> AccountPageContent(moduleId)
             "menu_text" -> MenuTextPageContent(moduleId)
+            "status_text" -> StatusTextPageContent(moduleId)
             "device_info" -> DeviceInfoPageContent(moduleId)
             "system_card" -> SystemCardPageContent(moduleId)
             "click_alpha" -> ClickAlphaPageContent(moduleId)

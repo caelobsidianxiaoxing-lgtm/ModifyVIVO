@@ -1,18 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- LSPosed 推荐作用域：模块默认建议勾选的包名 -->
+    <!-- 推荐作用域（参考橘子7 的 58 项） -->
     <string-array name="xposed_scope">
         <item>com.modify.vivo</item>
         <item>com.android.settings</item>
         <item>com.android.systemui</item>
-        <item>com.vivo.systemuiplugin</item>
         <item>com.android.phone</item>
-        <item>com.android.dialer</item>
-        <item>com.bbk.launcher2</item>
-        <item>com.bbk.updater</item>
+        <item>com.android.mms</item>
+        <item>com.android.incallui</item>
         <item>com.android.contacts</item>
-        <item>com.vivo.gamecube</item>
-        <item>com.vivo.gamespace</item>
+        <item>com.vivo.systemuiplugin</item>
         <item>com.bbk.theme</item>
+        <item>com.iqoo.powersaving</item>
+        <item>com.vivo.gamecube</item>
+        <item>com.vivo.familycare.local</item>
+        <item>com.vivo.pay</item>
+        <item>com.vivo.safecenter</item>
+        <item>com.vivo.privacylauncher</item>
+        <item>com.vivo.permissionmanager</item>
+        <item>com.vivo.ai.copilot</item>
+        <item>com.vivo.ai.gptagent</item>
+        <item>com.vivo.card</item>
+        <item>com.vivo.upslide</item>
+        <item>com.vivo.connbase.connectcenter</item>
+        <item>com.vivo.connbase</item>
+        <item>com.vivo.connbase.sysui</item>
+        <item>com.bbk.updater</item>
+        <item>com.vivo.doubleinstance</item>
+        <item>com.vivo.recents</item>
+        <item>com.vivo.backuprestore</item>
+        <item>com.bbk.launcher2</item>
+        <item>com.vivo.sos</item>
+        <item>com.vivo.weather</item>
+        <item>com.vivo.smartmultiwindow</item>
+        <item>com.iqoo.secure</item>
+        <item>com.vivo.telephonyapp</item>
+        <item>com.vivo.smartshot</item>
+        <item>com.vivo.floatingball</item>
+        <item>com.vivo.SmartKey</item>
+        <item>com.vivo.motionrecognition</item>
+        <item>com.vivo.remoteassistant</item>
+        <item>com.vivo.carlauncher</item>
+        <item>com.vivo.video.floating</item>
+        <item>com.vivo.connbase.deviceaccessory</item>
+        <item>com.vivo.sdkplugin</item>
+        <item>com.vivo.upnpserver</item>
+        <item>com.android.printspooler</item>
+        <item>com.vivo.share</item>
+        <item>com.vivo.pcsuite</item>
+        <item>com.bbk.calendar</item>
+        <item>com.android.providers.downloads.ui</item>
+        <item>com.vivo.aiengine</item>
+        <item>com.vivo.globalsearch</item>
+        <item>com.android.cellbroadcastreceiver</item>
+        <item>com.vivo.numbermark</item>
+        <item>com.vivo.globalanimation</item>
+        <item>com.android.BBKCrontab</item>
+        <item>com.vivo.easyshare</item>
+        <item>com.vivo.globaldragdrop</item>
+        <item>com.vivo.audiofx</item>
+        <item>com.android.bluetooth</item>
+        <item>android</item>
     </string-array>
 </resources>

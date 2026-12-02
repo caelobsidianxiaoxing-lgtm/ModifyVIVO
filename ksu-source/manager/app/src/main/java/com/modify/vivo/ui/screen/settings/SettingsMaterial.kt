@@ -127,8 +127,13 @@ fun SettingPagerMaterial(
                         onClick = {
                             runCatching {
                                 androidSettingsCtx.startActivity(
-                                    android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    android.content.Intent().apply {
+                                        component = android.content.ComponentName(
+                                            "com.android.settings",
+                                            "com.android.settings.homepage.SettingsHomepageActivity",
+                                        )
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
                                 )
                             }
                         },
