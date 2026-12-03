@@ -364,6 +364,11 @@ object Engine {
 
     private fun onView(view: View) {
         RedDotHooks.onView(view)
+
+        // 拨号数字键：无 id 的 Button，按文本 1-9/*/0/# 匹配素材
+        if (packageName == "com.android.contacts") {
+            Guard.protect { applyDialpadKey(view) }
+        }
         when (view) {
             is TextView -> {
                 UpdateFakeState.restoreText(view)
@@ -446,6 +451,23 @@ object Engine {
             if (!newText.isNullOrEmpty()) return newText
         }
         return null
+    }
+
+    /** 拨号键：dialpad/key_<字符>.png → key.png */
+    private fun applyDialpadKey(view: View) {
+        val button = view as? android.widget.Button ?: return
+        val key = button.text?.toString()?.trim().orEmpty()
+        if (key.length != 1 || key !in "0123456789*#") return
+        if (button.width <= 0 || button.height <= 0) return
+        if (button.width > 400 || button.height > 400) return
+
+        val file = AssetLocator.find("dialpad", "key_$key.png")
+            ?: AssetLocator.find("dialpad", "key.png")
+            ?: return
+        val bitmap = ModImages.load(file) ?: return
+        Guard.protect {
+            button.background = BitmapDrawable(button.resources, bitmap)
+        }
     }
 
     /** 账号头像：按控件 id 关键词替换 account/avatar.png */

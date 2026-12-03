@@ -68,8 +68,8 @@ fun BackgroundAppsScreen() {
         apps.value = list
         val saved = ModConfigRepo.read("background", "allow.txt")
             .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        // 没有 allow.txt 时默认全选
-        list.forEach { checked[it.pkg] = saved.isEmpty() || it.pkg in saved }
+        // 默认不勾选：用户只挑需要换背景的系统应用
+        list.forEach { checked[it.pkg] = it.pkg in saved }
     }
 
     val body: @Composable () -> Unit = {
