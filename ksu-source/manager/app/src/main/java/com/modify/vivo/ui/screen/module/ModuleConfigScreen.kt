@@ -1,5 +1,13 @@
 package com.modify.vivo.ui.screen.module
 
+/**
+ * 二级页外壳：根据 moduleId 分发到各功能页面。
+ *
+ * 两种 UI 风格各自提供顶部栏与滚动容器：
+ *  - Miuix：SmallTopAppBar + Column
+ *  - Material：LargeFlexibleTopAppBar + ExpressiveScaffold
+ */
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets

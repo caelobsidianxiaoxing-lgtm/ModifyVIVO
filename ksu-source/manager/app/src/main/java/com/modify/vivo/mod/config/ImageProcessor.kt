@@ -1,5 +1,16 @@
 package com.modify.vivo.mod.config
 
+/**
+ * 图片处理：中心裁切 → 缩放 → 效果。
+ *
+ * 模式：
+ *  - MODE_NONE 原图
+ *  - MODE_GRADIENT 顶部白色渐隐
+ *  - MODE_GRADIENT_DARK 顶部黑色渐隐
+ *  - MODE_ALPHA 整体盖白（0–100）
+ * 另提供 applyTopFade 用于“蔓延”效果。
+ */
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color

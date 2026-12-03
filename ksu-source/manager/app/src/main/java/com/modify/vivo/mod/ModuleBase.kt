@@ -1,5 +1,18 @@
 package com.modify.vivo.mod
 
+/**
+ * 功能模块接口与注册表。
+ *
+ * 每个 FeatureModule 只声明：
+ *  - id：配置目录名
+ *  - scopes：生效的包名（"*" 表示全部）
+ *  - textIds / iconIds / alphaIds：要接管的资源名
+ *  - windowBackground：是否接管窗口背景
+ *  - needsMonitors：是否需要通用监视器
+ *
+ * 具体 Hook 由 Engine 统一安装，模块之间互不影响。
+ */
+
 import com.modify.vivo.mod.engine.Engine
 
 /**

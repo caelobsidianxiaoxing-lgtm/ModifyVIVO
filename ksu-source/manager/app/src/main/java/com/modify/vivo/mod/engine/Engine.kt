@@ -1,5 +1,19 @@
 package com.modify.vivo.mod.engine
 
+/**
+ * 注入引擎（核心）。
+ *
+ * 组成：
+ *  - Monitors：Activity / attach / TextView / ImageView / background 五类监视器
+ *  - 替换：文本（直接文件 → 映射表 → 行匹配）、图片、透明度、窗口背景
+ *  - 特殊：强制截屏（FLAG_SECURE）、关于本机字段、升级伪装
+ *  - Probe：资源名采集
+ *
+ * 约定：
+ *  - 所有入口都经过 Guard.protect，防止 Hook 自身递归与异常外泄
+ *  - 定位优先资源名，文字只做行语义判断
+ */
+
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

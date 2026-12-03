@@ -1,5 +1,14 @@
 package com.modify.vivo.ui.screen.module
 
+/**
+ * 配置页通用组件（两种风格共用）：
+ *  - modHeader / modNote：分组标题与说明
+ *  - modSwitchRow / modSliderRow / modActionRow / modTextFieldRow
+ *  - modPreview / modAvatarPreview：按真实比例预览
+ *  - modApplyBar：应用按钮（应用后自动强停相关目标应用）
+ *  - modChoiceRow：多选一
+ */
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement

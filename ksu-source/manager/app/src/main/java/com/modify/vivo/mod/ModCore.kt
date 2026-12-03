@@ -1,5 +1,14 @@
 package com.modify.vivo.mod
 
+/**
+ * 公共基础设施：
+ *  - ModLog：统一日志（tag = ModifyVIVO-Mod）
+ *  - ModFiles：按 /data/bbkcore/modifyvivo/<module>/ 定位配置文件
+ *  - ModImages：位图按 mtime 缓存，避免重复解码
+ *
+ * 目录约定与文件格式详见 docs/injection/02-配置与UI.md。
+ */
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log

@@ -1,5 +1,17 @@
 package com.modify.vivo.ui.screen.module
 
+/**
+ * 各功能的具体配置页。
+ *
+ * 全部是“UI + 写配置”的组合：
+ *  - 背景页：原图/效果/透明度/覆盖范围
+ *  - 账号页：头像 + 两行文字
+ *  - 菜单文字页：基础一级菜单 + 添加条目
+ *  - 状态小字页：已开启/已连接等批量替换
+ *  - 关于本机页：型号、左侧大字/右侧小字、隐藏标识
+ *  - 系统卡片 / 卡包 / 指纹 / 拨号 / 侧边栏
+ */
+
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult

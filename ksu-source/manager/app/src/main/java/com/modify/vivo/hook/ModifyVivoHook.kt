@@ -1,5 +1,15 @@
 package com.modify.vivo.hook
 
+/**
+ * LSPosed 模块入口。
+ *
+ * 职责：
+ *  1. 自身进程被注入时写 pid 标记，供 App 判断“LSP 已注入”；
+ *  2. 把当前进程交给 ModuleRegistry，按包名分发到各 FeatureModule。
+ *
+ * 注意：所有模块安装都包在 runCatching 中，任何异常都不会让目标进程崩溃。
+ */
+
 import android.content.Context
 import android.os.Process
 import com.modify.vivo.mod.ModLog

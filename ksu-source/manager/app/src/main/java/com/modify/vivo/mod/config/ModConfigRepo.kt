@@ -1,5 +1,17 @@
 package com.modify.vivo.mod.config
 
+/**
+ * App 侧配置读写。
+ *
+ * 为什么需要 root：
+ *  目标进程（设置/SystemUI）读的是 /data/bbkcore/modifyvivo 下的文件，
+ *  而 App 自身受 SELinux 限制读不了该目录，所以：
+ *   - 写：先写 cacheDir，再用 root cp + chmod 644
+ *   - 读：优先读私有预览副本；没有则用 root cat 到缓存再 chown 给 App
+ *
+ * 另外负责：强停目标应用、强制截屏开关、品牌/型号属性、升级伪装开关。
+ */
+
 import android.net.Uri
 import com.modify.vivo.ksuApp
 import com.modify.vivo.ui.util.getRootShell

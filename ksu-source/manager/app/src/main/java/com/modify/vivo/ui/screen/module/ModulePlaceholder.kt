@@ -1,5 +1,12 @@
 package com.modify.vivo.ui.screen.module
 
+/**
+ * “模块”页：竖排列表，一行一个功能入口。
+ *
+ * 每个条目带 id（对应配置目录）与标题/说明；
+ * 点击后跳到 Route.ModuleConfig，由 ModuleConfigScreen 分发到具体页面。
+ */
+
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
