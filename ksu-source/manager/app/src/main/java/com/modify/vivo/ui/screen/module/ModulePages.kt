@@ -96,6 +96,7 @@ private fun rememberImage(moduleId: String, name: String): Pair<Bitmap?, () -> U
 @Composable
 fun BackgroundPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
+    val navigator = com.modify.vivo.ui.navigation3.LocalNavigator.current
     val (source, reloadSource) = rememberImage(moduleId, "src.png")
     // 兼容只存过成品 bg.png 的情况：用它当预览底图
     val (savedBg, _) = rememberImage(moduleId, "bg.png")
@@ -197,6 +198,12 @@ fun BackgroundPageContent(moduleId: String) {
                 framePreview("二 / 三级", level2 / 100f)
             }
         }
+
+        modActionRow(
+            title = "背景覆盖应用",
+            summary = "勾选需要换背景的系统应用（可全选）",
+            onClick = { navigator.push(com.modify.vivo.ui.navigation3.Route.BackgroundApps) },
+        )
 
         modHeader("背景覆盖范围")
         listOf(
@@ -440,6 +447,7 @@ fun MenuTextPageContent(moduleId: String) {
     var editingKey by remember { mutableStateOf<String?>(null) }
     var editOrigin by remember { mutableStateOf("") }
     var editValue by remember { mutableStateOf("") }
+    var originLocked by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("基础一级菜单文字：点任意一条改成你想要的名字，留空则用系统原文")
@@ -496,6 +504,7 @@ fun MenuTextPageContent(moduleId: String) {
                     editingKey = origin
                     editOrigin = origin
                     editValue = target
+                    originLocked = true
                 },
             )
         }
@@ -503,6 +512,7 @@ fun MenuTextPageContent(moduleId: String) {
             editingKey = ""
             editOrigin = ""
             editValue = ""
+            originLocked = false
         })
 
         modApplyBar(
@@ -577,12 +587,16 @@ fun MenuTextPageContent(moduleId: String) {
             title = { Text(if (key.isBlank()) "添加条目" else "修改「$key」") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = editOrigin,
-                        onValueChange = { editOrigin = it },
-                        label = { Text("设置里的原文（准确文本）") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (originLocked) {
+                        Text("原文：$editOrigin", fontWeight = FontWeight.Medium)
+                    } else {
+                        OutlinedTextField(
+                            value = editOrigin,
+                            onValueChange = { editOrigin = it },
+                            label = { Text("设置里的原文（准确文本）") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     OutlinedTextField(
                         value = editValue,
                         onValueChange = { editValue = it },

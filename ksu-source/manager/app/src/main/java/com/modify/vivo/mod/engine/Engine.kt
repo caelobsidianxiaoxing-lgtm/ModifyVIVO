@@ -653,7 +653,12 @@ object WindowBg {
 
         // systemui 只放行生物识别窗口；桌面本体不套背景，但上滑面板 upslide 不是桌面
         if (pkg == "com.android.systemui" && !isBiometric) return
-        if (pkg.contains("launcher") && pkg != "com.vivo.upslide") return
+        // 桌面本体不套背景，但右下角划出的卡包面板要放行
+        val isLauncherPanel = pkg.contains("launcher") && (
+            cn.contains("panel") || cn.contains("card") || cn.contains("upslide") ||
+                cn.contains("slide") || cn.contains("floating")
+            )
+        if (pkg.contains("launcher") && pkg != "com.vivo.upslide" && !isLauncherPanel) return
 
         // 可选白名单：background/allow.txt 存在时只对这些包换背景
         if (!allowPackage(pkg)) return

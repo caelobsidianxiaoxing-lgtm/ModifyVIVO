@@ -151,15 +151,7 @@ fun SettingPagerMiuix(
                             summary = "跳转到系统原生设置界面",
                             onClick = {
                                 runCatching {
-                                    androidSettingsCtx.startActivity(
-                                        android.content.Intent().apply {
-                                            component = android.content.ComponentName(
-                                                "com.android.settings",
-                                                "com.android.settings.Settings",
-                                            )
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    )
+                                    com.modify.vivo.ui.util.SettingsLauncher.open(androidSettingsCtx)
                                 }
                             },
                         )

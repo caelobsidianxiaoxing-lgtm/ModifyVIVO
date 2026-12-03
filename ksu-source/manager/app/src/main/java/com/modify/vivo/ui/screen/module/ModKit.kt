@@ -265,13 +265,13 @@ fun modApplyBar(
     }
     if (LocalUiMode.current == UiMode.Miuix) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiuixTextButton(text = applyText, onClick = doApply, modifier = Modifier.fillMaxWidth())
-            MiuixTextButton(text = resetText, onClick = onReset, modifier = Modifier.fillMaxWidth())
+            MiuixTextButton(text = applyText, onClick = doApply, modifier = Modifier.fillMaxWidth().height(48.dp))
+            MiuixTextButton(text = resetText, onClick = onReset, modifier = Modifier.fillMaxWidth().height(48.dp))
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = doApply, modifier = Modifier.fillMaxWidth()) { Text(applyText) }
-            TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text(resetText) }
+            Button(onClick = doApply, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(applyText) }
+            TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(resetText) }
         }
     }
 }

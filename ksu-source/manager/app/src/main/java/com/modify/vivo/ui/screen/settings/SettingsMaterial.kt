@@ -128,15 +128,7 @@ fun SettingPagerMaterial(
                     SegmentedListItem(
                         onClick = {
                             runCatching {
-                                androidSettingsCtx.startActivity(
-                                    android.content.Intent().apply {
-                                        component = android.content.ComponentName(
-                                            "com.android.settings",
-                                            "com.android.settings.Settings",
-                                        )
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                )
+                                com.modify.vivo.ui.util.SettingsLauncher.open(androidSettingsCtx)
                             }
                         },
                         headlineContent = { Text("打开原生 Android 设置") },
