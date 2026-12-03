@@ -540,7 +540,7 @@ private fun UpdateFakeCard() {
     ) {
         SwitchPreference(
             title = "系统升级伪装",
-            summary = "版本号显示 999.99，并隐藏升级红点（不会真的升级）",
+            summary = "关闭系统升级入口，隐藏红点，版本号显示 9999（不会真的升级）",
             checked = enabled,
             onCheckedChange = { checked ->
                 enabled = checked

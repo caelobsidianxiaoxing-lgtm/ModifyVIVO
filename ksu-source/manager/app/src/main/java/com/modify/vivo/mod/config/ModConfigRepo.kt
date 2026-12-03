@@ -468,14 +468,14 @@ object ModConfigRepo {
     suspend fun setUpdateFake(enabled: Boolean) = withContext(Dispatchers.IO) {
         runCatching {
             if (enabled) {
-                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo/update_fake && echo 1 > /data/bbkcore/modifyvivo/update_fake/on && chmod 644 /data/bbkcore/modifyvivo/update_fake/on")
+                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo/update_fake && rm -f /data/bbkcore/modifyvivo/update_fake/off && echo 1 > /data/bbkcore/modifyvivo/update_fake/on && chmod 644 /data/bbkcore/modifyvivo/update_fake/on")
             } else {
-                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/update_fake/on")
+                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/update_fake/on && echo 1 > /data/bbkcore/modifyvivo/update_fake/off && chmod 644 /data/bbkcore/modifyvivo/update_fake/off")
             }
         }
     }
 
     suspend fun isUpdateFakeEnabled(): Boolean = withContext(Dispatchers.IO) {
-        runCatching { File("/data/bbkcore/modifyvivo/update_fake/on").isFile }.getOrDefault(false)
+        runCatching { !File("/data/bbkcore/modifyvivo/update_fake/off").isFile }.getOrDefault(false)
     }
 }

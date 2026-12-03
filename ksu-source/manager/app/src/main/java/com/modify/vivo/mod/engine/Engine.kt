@@ -363,15 +363,10 @@ object Engine {
     // ------------------------------------------------------------ 应用
 
     private fun onView(view: View) {
-        // 系统升级页红点 / NEW 标记
-        if (packageName == "com.bbk.updater" && ModFiles.find("update_fake", "on") != null) {
-            val id = ViewKit.idName(view)?.lowercase().orEmpty()
-            if (id.contains("red") || id.contains("dot") || id.contains("badge") || id.contains("new_tip")) {
-                Guard.protect { view.visibility = View.GONE }
-            }
-        }
+        RedDotHooks.onView(view)
         when (view) {
             is TextView -> {
+                UpdateFakeState.restoreText(view)
                 val text = view.text ?: return
                 replaceText(view, text)?.let { view.text = it }
                 applyDeviceName(view)
@@ -392,13 +387,13 @@ object Engine {
     private fun replaceText(tv: TextView, original: CharSequence): CharSequence? {
         val resName = ViewKit.idName(tv) ?: return null
 
-        // 系统升级：伪装版本号 999.99
+        // 系统升级：伪装版本号 9999
         if (packageName == "com.bbk.updater" &&
-            ModFiles.find("update_fake", "on") != null
+            UpdateFakeState.enabled()
         ) {
             val text = original.toString().trim()
             if (text.matches(Regex("\\d+\\.\\d+\\.\\d+([-_].*)?")) && text.length <= 24) {
-                return "999.99"
+                UpdateFakeState.rememberText(tv, original); return "9999"
             }
         }
 
@@ -455,8 +450,10 @@ object Engine {
 
     /** 账号头像：按控件 id 关键词替换 account/avatar.png */
     private fun applyAvatar(iv: ImageView) {
+        if (packageName != "com.android.settings") return
         val id = ViewKit.idName(iv)?.lowercase() ?: return
-        if (!(id.contains("avatar") || id.contains("portrait") || id.contains("head"))) return
+        if (!ExtraHooks.inAccountArea(iv)) return
+        if (!(id.contains("avatar") || id.contains("account_avatar") || id.contains("account_icon"))) return
         val file = AssetLocator.find("account", "avatar.png") ?: return
         val bitmap = ModImages.load(file) ?: return
         Guard.protect {
@@ -614,6 +611,38 @@ object WindowBg {
         "finger", "biometric", "keyguard", "auth", "confirmdevice", "verify",
     )
 
+    /** background/allow.txt 白名单；文件不存在则全部允许 */
+    private fun allowPackage(pkg: String): Boolean {
+        val list = ModFiles.readList("background", "allow.txt")
+        if (list.isEmpty()) return true
+        return list.any { pkg == it || pkg.startsWith("$it:") }
+    }
+
+    /** 包名 → 模块目录（供 ExtraHooks 的 PhoneWindow 拦截共用） */
+    fun moduleFor(pkg: String, isBiometric: Boolean = false): String = when {
+        isBiometric -> "fingerprint"
+        pkg.contains("fingerprint") -> "fingerprint"
+        pkg == "com.vivo.upslide" || pkg == "com.vivo.card" ||
+            pkg == "com.vivo.cardstore" -> "super_card"
+        pkg == "com.android.phone" || pkg.contains("dialer") -> "dialpad"
+        pkg.contains("game") -> "game_sidebar"
+        else -> "background"
+    }
+
+    /** 按模块目录找素材并生成 Drawable：bg.png → light.png → dark.png */
+    fun buildDrawable(context: android.content.Context, module: String): android.graphics.drawable.Drawable? {
+        val file = ModFiles.find(module, "bg.png")
+            ?: ModFiles.find(module, "light.png")
+            ?: ModFiles.find(module, "dark.png")
+            ?: return null
+        val bitmap = ModImages.load(file) ?: return null
+        val drawable = BitmapDrawable(context.resources, bitmap)
+        drawable.setGravity(android.view.Gravity.FILL)
+        val winAlpha = ModFiles.readInt(module, "window_alpha.txt") ?: 255
+        drawable.alpha = winAlpha.coerceIn(0, 255)
+        return drawable
+    }
+
     fun apply(activity: Activity) {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return
@@ -626,17 +655,21 @@ object WindowBg {
         if (pkg == "com.android.systemui" && !isBiometric) return
         if (pkg.contains("launcher") && pkg != "com.vivo.upslide") return
 
+        // 可选白名单：background/allow.txt 存在时只对这些包换背景
+        if (!allowPackage(pkg)) return
+
         val pkgName = activity.packageName
         val module = when {
             isBiometric -> "fingerprint"
             pkgName.contains("fingerprint") -> "fingerprint"
-            pkgName == "com.vivo.upslide" || pkgName == "com.vivo.card" -> "super_card"
+            pkgName == "com.vivo.upslide" || pkgName == "com.vivo.card" || pkgName == "com.vivo.cardstore" -> "super_card"
             pkgName == "com.android.phone" || pkgName.contains("dialer") -> "dialpad"
             pkgName.contains("game") -> "game_sidebar"
             else -> "background"
         }
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
+            ?: ModFiles.find(module, "dark.png")
             ?: return
         val bitmap = ModImages.load(file) ?: return
         val drawable = BitmapDrawable(activity.resources, bitmap)

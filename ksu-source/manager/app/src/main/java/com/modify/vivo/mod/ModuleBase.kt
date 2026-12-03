@@ -70,13 +70,15 @@ object ModuleRegistry {
             ModLog.i("全局暂停中，跳过 $packageName")
             return
         }
+        runCatching { com.modify.vivo.mod.engine.RuntimeBootstrap.ensure() }
         val matched = modules.filter { module ->
             val scopes = scopesOf(module)
             "*" in scopes || packageName in scopes
         }
         if (matched.isEmpty()) return
 
-        Engine.packageName = packageName
+        // 同一进程可能回调多次（SystemUI/plugin），主包名只取第一次
+        if (Engine.packageName.isEmpty()) Engine.packageName = packageName
         Engine.processName = processName
         Engine.classLoader = classLoader
         Engine.windowBgEnabled = matched.any { it.windowBackground }
@@ -84,6 +86,8 @@ object ModuleRegistry {
         if (matched.any { it.needsMonitors }) {
             runCatching { Engine.installMonitors(classLoader) }
                 .onFailure { ModLog.e("monitors install failed: $packageName", it) }
+            runCatching { com.modify.vivo.mod.engine.ExtraHooks.install() }
+                .onFailure { ModLog.e("extra hooks failed: $packageName", it) }
         }
 
         matched.forEach { module ->
