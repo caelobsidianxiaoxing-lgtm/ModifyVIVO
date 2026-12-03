@@ -233,7 +233,10 @@ object Engine {
     }
 
     private fun replaceBackground(view: View, resId: Int) {
-        val resName = ViewKit.resName(view, resId)?.substringAfterLast('/') ?: return
+        // vivo_global_auth_container / screenShotBgView 这类是控件 id，不是资源名
+        val resName = ViewKit.idName(view)
+            ?: ViewKit.resName(view, resId)?.substringAfterLast('/')
+            ?: return
         val module = candidates(iconHandlers, resName).firstOrNull() ?: return
         applyImage(view, module, resName) { drawable -> view.background = drawable }
     }
@@ -613,15 +616,21 @@ object WindowBg {
 
     fun apply(activity: Activity) {
         val pkg = activity.packageName
-        // 桌面/支付/自己/状态栏不套背景，避免花屏与闪烁
         if (pkg == "android" || pkg == "com.modify.vivo") return
-        if (pkg.contains("launcher") || pkg.contains("pay") || pkg == "com.android.systemui") return
+        if (pkg.contains("pay")) return
 
         val cn = activity.javaClass.name.lowercase()
+        val isBiometric = excludedClasses.any { cn.contains(it) }
+
+        // systemui 只放行生物识别窗口；桌面本体不套背景，但上滑面板 upslide 不是桌面
+        if (pkg == "com.android.systemui" && !isBiometric) return
+        if (pkg.contains("launcher") && pkg != "com.vivo.upslide") return
+
         val pkgName = activity.packageName
         val module = when {
-            excludedClasses.any { cn.contains(it) } -> "fingerprint"
+            isBiometric -> "fingerprint"
             pkgName.contains("fingerprint") -> "fingerprint"
+            pkgName == "com.vivo.upslide" || pkgName == "com.vivo.card" -> "super_card"
             pkgName == "com.android.phone" || pkgName.contains("dialer") -> "dialpad"
             pkgName.contains("game") -> "game_sidebar"
             else -> "background"

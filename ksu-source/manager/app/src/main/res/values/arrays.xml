@@ -61,5 +61,9 @@
         <item>com.vivo.audiofx</item>
         <item>com.android.bluetooth</item>
         <item>android</item>
+        <item>com.vivo.fingerprintui</item>
+        <item>com.vivo.fingerprintservice</item>
+        <item>com.vivo.dialer</item>
+        <item>com.android.dialer</item>
     </string-array>
 </resources>
