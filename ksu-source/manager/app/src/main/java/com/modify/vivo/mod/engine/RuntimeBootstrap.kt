@@ -1,5 +1,6 @@
 package com.modify.vivo.mod.engine
 
+import com.modify.vivo.mod.ModLog
 import java.io.File
 
 /**

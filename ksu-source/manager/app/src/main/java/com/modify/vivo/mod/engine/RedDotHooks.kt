@@ -51,7 +51,7 @@ object RedDotHooks {
         val desc = view.contentDescription?.toString()
         if (desc != null && ROW_TITLES.any { desc.contains(it) }) {
             stripDescCounter(view)
-            hideSmallDots(view)
+            (view as? ViewGroup)?.let { hideSmallDots(it) }
         }
     }
 
