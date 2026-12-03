@@ -1,5 +1,6 @@
 package com.modify.vivo.ui.screen.settings
 
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -119,6 +120,7 @@ fun SettingPagerMaterial(
 
             NoShotSegmented()
             UpdateFakeSegmented()
+            PauseAllSegmented()
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
                 content = listOf({
@@ -130,7 +132,7 @@ fun SettingPagerMaterial(
                                     android.content.Intent().apply {
                                         component = android.content.ComponentName(
                                             "com.android.settings",
-                                            "com.android.settings.homepage.SettingsHomepageActivity",
+                                            "com.android.settings.Settings",
                                         )
                                         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
@@ -460,6 +462,28 @@ private fun UpdateFakeSegmented() {
                 onCheckedChange = { checked ->
                     enabled = checked
                     scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
+                },
+            )
+        })
+    )
+}
+
+@Composable
+private fun PauseAllSegmented() {
+    val scope = rememberCoroutineScope()
+    var paused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { paused = com.modify.vivo.mod.config.ModConfigRepo.isAllPaused() }
+    SegmentedColumn(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+        content = listOf({
+            SegmentedSwitchItem(
+                icon = Icons.Filled.Block,
+                title = "暂停全部注入",
+                summary = "开启后所有 Hook 停止工作，重开目标应用生效",
+                checked = paused,
+                onCheckedChange = { checked ->
+                    paused = checked
+                    scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setAllPaused(checked) }
                 },
             )
         })

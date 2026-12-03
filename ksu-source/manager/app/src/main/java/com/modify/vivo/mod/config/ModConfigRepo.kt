@@ -347,6 +347,21 @@ object ModConfigRepo {
         }
     }
 
+    /** 全局暂停全部注入 */
+    suspend fun setAllPaused(paused: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (paused) {
+                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo && echo 1 > /data/bbkcore/modifyvivo/disable")
+            } else {
+                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/disable")
+            }
+        }
+    }
+
+    suspend fun isAllPaused(): Boolean = withContext(Dispatchers.IO) {
+        runCatching { File("/data/bbkcore/modifyvivo/disable").isFile }.getOrDefault(false)
+    }
+
     /** 强制截屏开关文件（目标进程读取，/data/bbkcore 可读） */
     suspend fun setNoShot(enabled: Boolean) = withContext(Dispatchers.IO) {
         runCatching {
@@ -408,13 +423,22 @@ object ModConfigRepo {
     suspend fun restoreModelName() = withContext(Dispatchers.IO) {
         runCatching {
             val origFile = File(ksuApp.filesDir, "orig_market_name.txt")
-            val origin = if (origFile.isFile) origFile.readText().trim() else ""
+            val saved = if (origFile.isFile) origFile.readText().trim() else ""
+            // 没有历史记录时回退到本机默认（V2505A / iQOO 15）
+            val origin = saved.ifEmpty { "V2505A" }
             if (origin.isNotEmpty()) {
                 ShellUtils.fastCmd(
                     getRootShell(),
                     "PATH=/data/adb/ksu/bin:\$PATH; " +
                         "resetprop -n ro.vivo.market.name '$origin'; " +
                         "resetprop -n ro.product.model '$origin'",
+                )
+            }
+            // 市场名恢复为默认显示名
+            if (saved.isEmpty()) {
+                ShellUtils.fastCmd(
+                    getRootShell(),
+                    "PATH=/data/adb/ksu/bin:\$PATH; resetprop -n ro.vivo.market.name 'iQOO 15'",
                 )
             }
             origFile.delete()

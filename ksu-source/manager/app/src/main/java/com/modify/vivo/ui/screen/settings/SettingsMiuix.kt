@@ -139,6 +139,7 @@ fun SettingPagerMiuix(
 
                     NoShotCard()
                     UpdateFakeCard()
+                    PauseAllCard()
                     val androidSettingsCtx = LocalContext.current
                     Card(
                         modifier = Modifier
@@ -154,7 +155,7 @@ fun SettingPagerMiuix(
                                         android.content.Intent().apply {
                                             component = android.content.ComponentName(
                                                 "com.android.settings",
-                                                "com.android.settings.homepage.SettingsHomepageActivity",
+                                                "com.android.settings.Settings",
                                             )
                                             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
@@ -544,6 +545,28 @@ private fun UpdateFakeCard() {
             onCheckedChange = { checked ->
                 enabled = checked
                 scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PauseAllCard() {
+    val scope = rememberCoroutineScope()
+    var paused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { paused = com.modify.vivo.mod.config.ModConfigRepo.isAllPaused() }
+    Card(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth(),
+    ) {
+        SwitchPreference(
+            title = "暂停全部注入",
+            summary = "开启后所有 Hook 停止工作，重开目标应用生效",
+            checked = paused,
+            onCheckedChange = { checked ->
+                paused = checked
+                scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setAllPaused(checked) }
             },
         )
     }

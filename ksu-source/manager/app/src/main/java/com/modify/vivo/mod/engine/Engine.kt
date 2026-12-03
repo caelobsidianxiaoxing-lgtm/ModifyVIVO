@@ -599,7 +599,9 @@ object WindowBg {
 
     fun apply(activity: Activity) {
         val pkg = activity.packageName
-        if (pkg == "com.vivo.pay" || pkg == "android") return
+        // 桌面/支付/自己/状态栏不套背景，避免花屏与闪烁
+        if (pkg == "android" || pkg == "com.modify.vivo") return
+        if (pkg.contains("launcher") || pkg.contains("pay") || pkg == "com.android.systemui") return
 
         val cn = activity.javaClass.name.lowercase()
         val pkgName = activity.packageName

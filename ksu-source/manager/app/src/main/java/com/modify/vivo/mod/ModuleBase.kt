@@ -52,6 +52,11 @@ object ModuleRegistry {
         module.scopes + ModFiles.readList(module.id, "scope.txt")
 
     fun installFor(packageName: String, processName: String, classLoader: ClassLoader?) {
+        // 全局暂停：/data/bbkcore/modifyvivo/disable 存在时不装任何 Hook
+        if (ModFiles.find("", "disable") != null) {
+            ModLog.i("全局暂停中，跳过 $packageName")
+            return
+        }
         val matched = modules.filter { module ->
             val scopes = scopesOf(module)
             "*" in scopes || packageName in scopes

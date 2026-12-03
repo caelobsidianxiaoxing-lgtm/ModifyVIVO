@@ -725,7 +725,7 @@ fun SystemCardPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (cardA, reloadA) = rememberImage(moduleId, "card_a.png")
     val (cardB, reloadB) = rememberImage(moduleId, "card_b.png")
-    var spread by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "spread", 50f)) }
+    var spread by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "spread", 0f)) }
     var status by remember { mutableStateOf("") }
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
