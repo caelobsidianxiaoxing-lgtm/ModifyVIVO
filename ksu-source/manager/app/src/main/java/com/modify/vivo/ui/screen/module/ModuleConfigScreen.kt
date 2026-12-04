@@ -51,7 +51,6 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
     val page: @Composable () -> Unit = {
         when (moduleId) {
             "background" -> BackgroundPageContent(moduleId)
-            "bg_effect" -> BackgroundEffectPageContent(moduleId)
             "game_sidebar" -> GameSidebarPageContent(moduleId)
             "account" -> AccountPageContent(moduleId)
             "menu_text" -> MenuTextPageContent(moduleId)

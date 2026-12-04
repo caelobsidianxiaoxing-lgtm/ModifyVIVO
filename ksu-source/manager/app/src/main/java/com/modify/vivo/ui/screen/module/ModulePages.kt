@@ -269,6 +269,7 @@ fun BackgroundPageContent(moduleId: String) {
         if (status.isNotEmpty()) modNote(status)
     }
 }
+@Composable
 fun AccountPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (avatar, reload) = rememberImage(moduleId, "avatar.png")
