@@ -828,8 +828,16 @@ fun FingerprintPageContent(moduleId: String) {
         }
         modApplyBar(
             restartPackages = listOf("com.android.systemui"),
-            onApply = { status = "已应用，SystemUI 会自动重启" },
-            onReset = { radius = 1; UiPrefs.put(moduleId, "radius", 1); status = "已恢复默认" },
+            onApply = {
+                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", radius.toString()) }
+                status = "已应用，SystemUI 会自动重启"
+            },
+            onReset = {
+                radius = 1
+                UiPrefs.put(moduleId, "radius", 1)
+                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "1") }
+                status = "已恢复默认"
+            },
         )
         if (status.isNotEmpty()) modNote(status)
     }
@@ -903,8 +911,14 @@ fun DialpadPageContent(moduleId: String) {
 
         modApplyBar(
             restartPackages = listOf("com.android.contacts", "com.android.phone"),
-            onApply = { status = "已应用，电话会自动重启" },
-            onReset = { status = "已恢复默认" },
+            onApply = {
+                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", radius.toString()) }
+                status = "已应用，电话会自动重启"
+            },
+            onReset = {
+                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "0") }
+                status = "已恢复默认"
+            },
         )
         if (status.isNotEmpty()) modNote(status)
     }

@@ -513,8 +513,12 @@ object Engine {
             ?: AssetLocator.find("dialpad", "key.png")
             ?: return
         val bitmap = ModImages.load(file) ?: return
+        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
         Guard.protect {
-            button.background = BitmapDrawable(button.resources, bitmap)
+            val drawable = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+                .create(button.resources, bitmap)
+                .apply { cornerRadius = (level.coerceIn(0, 3) * 8 * button.resources.displayMetrics.density) }
+            button.background = drawable
         }
     }
 
