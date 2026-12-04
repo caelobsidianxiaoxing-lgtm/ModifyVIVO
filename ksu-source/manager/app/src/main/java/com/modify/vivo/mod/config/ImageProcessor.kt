@@ -157,6 +157,73 @@ object ImageProcessor {
         canvas.drawRect(0f, fadeStart.toFloat(), w.toFloat(), h.toFloat(), paint)
     }
 
+    /**
+     * 径向蔓延：取图片四周边缘的平均色，从中心向外做径向渐变，
+     * 边缘变成该色，和下面的底图/页面背景自然连起来。
+     *
+     * strength 控制蔓延强度（0 关闭，100 最强）。
+     */
+    fun applyRadialSpread(bitmap: Bitmap, strength: Int) {
+        val pct = strength.coerceIn(0, 100)
+        if (pct <= 0) return
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return
+
+        val edge = edgeAverageColor(bitmap)
+
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        val radius = maxOf(w, h) * 0.72f
+        // 强度越高，实色环越靠近中心
+        val stop = (0.82f - pct / 100f * 0.42f).coerceIn(0.28f, 0.9f)
+        paint.shader = android.graphics.RadialGradient(
+            w / 2f, h / 2f, radius,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edge),
+            floatArrayOf(0f, stop, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    }
+
+    /** 取四条边一圈像素的平均色 */
+    private fun edgeAverageColor(bitmap: Bitmap): Int {
+        val w = bitmap.width
+        val h = bitmap.height
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0
+
+        fun sample(x: Int, y: Int) {
+            val px = x.coerceIn(0, w - 1)
+            val py = y.coerceIn(0, h - 1)
+            val c = bitmap.getPixel(px, py)
+            r += Color.red(c)
+            g += Color.green(c)
+            b += Color.blue(c)
+            n++
+        }
+
+        val step = maxOf(1, w / 24)
+        var x = 0
+        while (x < w) {
+            sample(x, 0)
+            sample(x, h - 1)
+            x += step
+        }
+        val stepY = maxOf(1, h / 24)
+        var y = 0
+        while (y < h) {
+            sample(0, y)
+            sample(w - 1, y)
+            y += stepY
+        }
+
+        if (n <= 0) return Color.BLACK
+        return Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
     /** 整体盖一层白色，0=原图，100=全白 */
     private fun applyAlpha(bitmap: Bitmap, alphaPct: Int) {
         val pct = alphaPct.coerceIn(0, 100)

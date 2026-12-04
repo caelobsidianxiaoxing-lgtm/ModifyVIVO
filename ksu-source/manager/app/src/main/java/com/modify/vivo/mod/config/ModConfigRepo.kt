@@ -335,7 +335,7 @@ object ModConfigRepo {
             val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
                 ?: return@runCatching false
             if (fadePercent > 0) ImageProcessor.applyTopFade(processed, fadePercent)
-            if (spreadPercent > 0) ImageProcessor.applyBottomSpread(processed, spreadPercent)
+            if (spreadPercent > 0) ImageProcessor.applyRadialSpread(processed, spreadPercent)
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
             tmp.outputStream().use { processed.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -351,6 +351,53 @@ object ModConfigRepo {
             tmp.delete()
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * 拨号整块底图：用户只选一张，自动裁成 1440×1170，
+     * 上半 900px 给键区（keypad.png），下半 270px 给底部（bottom.png）。
+     *
+     * 真机 y 范围：键区约 1650-2550，底部约 2650-2820，合计约 1170。
+     */
+    suspend fun saveDialpadCombined(module: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = ksuApp.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it)
+            } ?: return@runCatching false
+
+            val outW = 1440
+            val outH = 1170
+            val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
+                ?: return@runCatching false
+
+            val keyH = 900
+            val bottomH = outH - keyH
+
+            val keyBmp = android.graphics.Bitmap.createBitmap(processed, 0, 0, outW, keyH)
+            val bottomBmp = android.graphics.Bitmap.createBitmap(processed, 0, keyH, outW, bottomH)
+
+            writeBitmap(module, "keypad.png", keyBmp)
+            writeBitmap(module, "bottom.png", bottomBmp)
+            writeBitmap(module, "bg.png", processed)
+
+            src.recycle()
+            processed.recycle()
+            keyBmp.recycle()
+            bottomBmp.recycle()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun writeBitmap(module: String, name: String, bitmap: android.graphics.Bitmap) {
+        val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
+        tmp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        keepPreview(module, name, tmp)
+        ShellUtils.fastCmd(
+            getRootShell(),
+            "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
+                "chmod 644 '${dirOf(module)}/$name'"
+        )
+        tmp.delete()
     }
 
     /** 应用配置后强停目标应用，让 Hook 重新加载 */

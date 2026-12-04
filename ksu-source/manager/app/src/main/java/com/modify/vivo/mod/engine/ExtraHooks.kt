@@ -29,7 +29,10 @@ object ExtraHooks {
     private val BUSY = ThreadLocal.withInitial { false }
 
     private val AVATAR_KEYS = listOf("account_avatar", "account_icon", "avatar")
-    private val CARD_KEYS = listOf("banner", "img_card", "upd_card", "origin_logo", "product_model")
+    private val CARD_KEYS = listOf(
+        "vv_origin_ocean_card_view", "wallpaper_layout_parent",
+        "banner", "img_card", "upd_card", "origin_logo", "product_model",
+    )
 
     /** 背景素材回退顺序 */
     private val BG_FALLBACKS = listOf("bg.png", "light.png", "dark.png")
@@ -90,10 +93,25 @@ object ExtraHooks {
         }
     }
 
+    /** 卡片控件 id → 素材名：卡片 A / 卡片 B */
+    private fun cardAlias(id: String): String? = when {
+        id.contains("vv_origin_ocean_card_view") -> "card_a"
+        id.contains("wallpaper_layout_parent") -> "card_b"
+        id.contains("origin_ocean") || id.contains("origin_card") -> "card_a"
+        id.contains("wallpaper_layout") -> "card_b"
+        else -> null
+    }
+
     private fun replaceBackgroundByViewId(view: View) {
-        val id = ViewKit.idName(view) ?: return
-        val module = matchedModule(id) ?: return
-        val file = findBgAsset(module, id) ?: return
+        val rawId = ViewKit.idName(view) ?: return
+        val id = cardAlias(rawId) ?: rawId
+        val module = matchedModule(rawId) ?: return
+        // 卡片专用素材不要回退到 bg.png，否则卡片会被整窗背景覆盖
+        val file = if (module == "system_card") {
+            AssetLocator.find(module, id)
+        } else {
+            findBgAsset(module, id)
+        } ?: return
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         BUSY.set(true)

@@ -422,6 +422,7 @@ object Engine {
                     replaceText(view, text)?.let { setTvText(view, it) }
                     applyDeviceName(view)
                     applyTextAlpha(view)
+                    applyAlpha(view)
                 }
             }
             is ImageView -> {
@@ -562,22 +563,32 @@ object Engine {
      * 记忆卡只在卡包管理界面显示，桌面划出的面板看不到它，
      * 所以不做槽位替换，避免乱换。
      */
+    /**
+     * 卡包（SuperCard.apk 实测 id）：
+     *   cardBgView / cardPanel / cardPageContainer / backgroundView / img_bg  面板背景
+     *   pay_card / pay_container                                              支付卡
+     *   camera_card                                                           相机卡
+     *
+     * 记忆卡只在卡包管理页出现，桌面划出的面板看不到，所以不处理。
+     */
     private fun applyCardPanel(view: View) {
         val id = ViewKit.idName(view)?.lowercase() ?: return
 
-        // 面板整体背景
-        if (id.contains("screenshotbgview") || id.contains("cardbgview") ||
-            id.contains("cardpanel") || id.contains("backgroundview") ||
-            id.contains("backimage")
+        if (id.contains("cardbgview") || id.contains("cardpanel") ||
+            id.contains("cardpagecontainer") || id.contains("backgroundview") ||
+            id.contains("img_bg") || id.contains("backimage")
         ) {
             AssetLocator.find("super_card", "bg.png")?.let { setBackground(view, it) }
             return
         }
 
-        // 支付卡 / 相机卡底图
-        if (id.contains("paycard") || id.contains("camera_card") || id.contains("cameracard")) {
-            val name = if (id.contains("camera")) "bg_camera_card" else "bg_paycard"
-            AssetLocator.find("super_card", name)?.let { setBackground(view, it) }
+        if (id.contains("pay_card") || id.contains("paycard") || id.contains("pay_container")) {
+            AssetLocator.find("super_card", "bg_paycard")?.let { setBackground(view, it) }
+            return
+        }
+
+        if (id.contains("camera_card") || id.contains("cameracard")) {
+            AssetLocator.find("super_card", "bg_camera_card")?.let { setBackground(view, it) }
         }
     }
     private fun slotOf(view: View): Int {
@@ -729,19 +740,41 @@ object Engine {
     }
 
     /** 账号头像：按控件 id 关键词替换 account/avatar.png */
+    /**
+     * 账号头像。
+     *
+     * 真机实测：账号区容器是 #account_category，
+     * 头像 ImageView 本身没有 id，所以不能靠 id 匹配，
+     * 改成「在账号容器内 + 尺寸够大」就替换。
+     */
     private fun applyAvatar(iv: ImageView) {
         if (packageName != "com.android.settings") return
-        val id = ViewKit.idName(iv)?.lowercase() ?: return
-        if (!ExtraHooks.inAccountArea(iv)) return
-        if (!(id.contains("avatar") || id.contains("account_avatar") || id.contains("account_icon"))) return
-        val file = AssetLocator.find("account", "avatar.png") ?: return
+        val file = AssetLocator.find("account", "avatar") ?: return
+
+        val id = ViewKit.idName(iv)?.lowercase().orEmpty()
+        val byId = id.contains("avatar") || id.contains("account_avatar") ||
+            id.contains("account_icon")
+        val inAccount = ExtraHooks.inAccountArea(iv)
+        if (!byId && !inAccount) return
+
+        // 过滤掉行尾小箭头之类的图标
+        val minPx = (44 * iv.resources.displayMetrics.density).toInt()
+        if (iv.width in 1 until minPx || iv.height in 1 until minPx) return
+
         val bitmap = ModImages.load(file) ?: return
+        if (bitmap.width <= 1 || bitmap.height <= 1) return
+
         Guard.protect {
-            iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
-            iv.imageTintList = null
+            REPLACING.set(true)
+            try {
+                iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
+                iv.imageTintList = null
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            } finally {
+                REPLACING.set(false)
+            }
         }
     }
-
     private fun applyTextAlpha(tv: TextView) {
         val resName = ViewKit.idName(tv) ?: return
         val module = candidates(textHandlers, resName).firstOrNull() ?: return
@@ -796,6 +829,12 @@ object Engine {
     /** click_alpha.txt 带 mtime 缓存，避免每个 View 都读盘 */
     private var clickAlphaCache: Pair<Long, Pair<Int, Int>?>? = null
 
+    /**
+     * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
+     *
+     * 注意：UI 写进来的是浮点字符串（如 "61.951836"），
+     * 所以必须用 toFloatOrNull 再转 Int，用 toIntOrNull 会全部解析失败。
+     */
     private fun clickAlphaLevels(): Pair<Int, Int>? {
         val mtime = ModFiles.mtime("background", "click_alpha.txt")
         clickAlphaCache?.let { if (it.first == mtime) return it.second }
@@ -803,8 +842,8 @@ object Engine {
         val lines = ModFiles.readText("background", "click_alpha.txt")
             ?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toList()
         val value = if (lines != null && lines.size >= 2) {
-            val a = lines[0].toIntOrNull()
-            val b = lines[1].toIntOrNull()
+            val a = lines[0].toFloatOrNull()?.toInt()
+            val b = lines[1].toFloatOrNull()?.toInt()
             if (a != null && b != null) a to b else null
         } else null
 
@@ -812,15 +851,22 @@ object Engine {
         return value
     }
 
+    /**
+     * 点击框透明度。
+     *
+     * 一级界面：设置首页、短信列表、拨号盘、联系人列表
+     * 二三级：SubSettings、明细页、会话页
+     */
     private fun applyClickAlpha(view: View) {
         val levels = clickAlphaLevels() ?: return
         if (view.width <= 0 || view.height <= 0) return
         if (view.background == null) return
 
-        val ctx = view.context as? Activity
-        val cn = ctx?.javaClass?.name.orEmpty()
-        val isHome = cn.contains("Settings") && !cn.contains("SubSettings") && !cn.contains("$")
-        val pct = if (isHome) levels.first else levels.second
+        val cn = ((view.context as? Activity)?.javaClass?.name ?: "").lowercase()
+        val isDeep = cn.contains("subsettings") || cn.contains("detail") ||
+            cn.contains("conversation") || cn.contains("compose") ||
+            cn.contains("chatactivity") || cn.contains("editor")
+        val pct = if (isDeep) levels.second else levels.first
         if (pct >= 100) return
 
         Guard.protect { view.alpha = pct.coerceIn(0, 100) / 100f }
@@ -1015,6 +1061,24 @@ object WindowBg {
         return list.contains(rangeKeyOf(activity))
     }
 
+    /**
+     * 把内容层背景清空，让窗口背景透出来。
+     *
+     * 短信、拨号的 RecyclerView 自己带不透明底色，只改窗口背景会被它盖住。
+     * 这里只处理 android.R.id.content 的直接子层，避免影响列表项本身。
+     */
+    private fun clearContentBackground(activity: Activity) {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        for (i in 0 until content.childCount) {
+            val child = content.getChildAt(i) ?: continue
+            if (child.background == null) continue
+            Guard.protect {
+                Originals.save(child, "content_bg", child.background)
+                child.background = null
+            }
+        }
+    }
+
     fun apply(activity: Activity) {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return
@@ -1061,9 +1125,11 @@ object WindowBg {
         Guard.protect {
             Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
             activity.window.setBackgroundDrawable(drawable)
+            clearContentBackground(activity)
             activity.window.decorView.post {
                 Guard.protect {
                     activity.window.setBackgroundDrawable(drawable)
+            clearContentBackground(activity)
                     activity.window.decorView.setBackground(drawable)
                 }
             }

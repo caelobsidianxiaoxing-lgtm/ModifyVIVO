@@ -246,7 +246,7 @@ fun BackgroundPageContent(moduleId: String) {
                             moduleId, offset, mode, alpha.toInt(),
                         )
                         ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
-                        ModConfigRepo.write(moduleId, "click_alpha.txt", "$level1\n$level2")
+                        ModConfigRepo.write(moduleId, "click_alpha.txt", "${level1.toInt()}\n${level2.toInt()}")
                         // 覆盖范围写到目标进程能读的文件，否则开关不生效
                         ModConfigRepo.write(
                             moduleId, "ranges.txt",
@@ -688,13 +688,13 @@ fun SystemCardPageContent(moduleId: String) {
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f, fadePercent = 0, spreadPercent = 35)) "卡片 A 已选择（已裁切）" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, fadePercent = 0, spreadPercent = spread.toInt())) "卡片 A 已选择（已裁切）" else "保存失败"
             reloadA()
         }
     }
     val pickerB = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 780f, spreadPercent = 35)) "卡片 B 已选择（已裁切）" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 1860f, spreadPercent = spread.toInt())) "卡片 B 已选择（已裁切）" else "保存失败"
             reloadB()
         }
     }
@@ -702,8 +702,8 @@ fun SystemCardPageContent(moduleId: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("两处都能单独换，应用后重进对应页面查看")
         modHeader("卡片 A · 关于本机顶部图")
-        modPreview(cardA, 1440f / 810f)
-        modActionRow("选择图片", "按顶部区域 1440×810 居中裁切", { pickerA.launch("image/*") })
+        modPreview(cardA, 1242f / 1166f)
+        modActionRow("选择图片", "按 1242×1166 居中裁切（贴合关于手机顶部）", { pickerA.launch("image/*") })
         modSliderRow(
             title = "蔓延浓度",
             summary = "${spread.toInt()}%",
@@ -717,8 +717,8 @@ fun SystemCardPageContent(moduleId: String) {
         })
 
         modHeader("卡片 B · 系统升级页大卡片")
-        modPreview(cardB, 1242f / 780f)
-        modActionRow("选择图片", "1242×780 圆角裁切", { pickerB.launch("image/*") })
+        modPreview(cardB, 1242f / 1860f)
+        modActionRow("选择图片", "按 1242×1860 竖向裁切（贴合升级页大卡片）", { pickerB.launch("image/*") })
         modActionRow("恢复原图", "删除自定义升级卡片", {
             scope.launch { ModConfigRepo.delete(moduleId, "card_b.png"); reloadB() }
         })
@@ -782,59 +782,43 @@ fun DialpadPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (keypad, reloadKeypad) = rememberImage(moduleId, "keypad.png")
     val (bottom, reloadBottom) = rememberImage(moduleId, "bottom.png")
-    var alpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "alpha", 100f)) }
     var radius by remember { mutableIntStateOf(UiPrefs.int(moduleId, "radius", 2)) }
     var status by remember { mutableStateOf("") }
 
-    val pickerKeypad = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    // 一张图自动裁成键区 + 底部，不再让用户分开选
+    val pickerAll = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "keypad.png")) "键区底图已选择" else "保存失败"
+            status = if (ModConfigRepo.saveDialpadCombined(moduleId, uri)) {
+                "已自动裁切：键区 + 底部底图已生成"
+            } else {
+                "保存失败"
+            }
             reloadKeypad()
-        }
-    }
-    val pickerBottom = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bottom.png")) "底部底图已选择" else "保存失败"
             reloadBottom()
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modNote("应用后重新打开电话即可看到（号码/数字由系统绘制，位置不变）")
+        modNote("选一张图，自动按 1440×1170 裁切，上半给键区、下半给底部，两块自然衔接")
 
-        var useCropped by remember { mutableStateOf(UiPrefs.bool(moduleId, "use_cropped_keypad", true)) }
-        modSwitchRow(
-            title = "默认使用裁剪后的拨号键区图片",
-            summary = "关闭后使用原图，不做裁切",
-            checked = useCropped,
-        ) {
-            useCropped = it
-            UiPrefs.put(moduleId, "use_cropped_keypad", it)
-        }
-        modHeader("拨号键区")
-        modPreview(keypad, 0.9f, alpha = alpha / 100f, cornerRadius = (8 * radius).dp)
-        modActionRow("选择图片", "1-9 面板底图", { pickerKeypad.launch("image/*") })
-        modSliderRow(
-            title = "透明度",
-            summary = "${alpha.toInt()}%",
-            value = alpha,
-            range = 0f..100f,
-            onValueChange = { alpha = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
-        )
+        modHeader("整块底图")
+        modPreview(keypad, 0.9f, cornerRadius = (8 * radius).dp)
+        modActionRow("选择图片", "自动裁成键区 + 底部两块", { pickerAll.launch("image/*") })
+
+        modHeader("底部预览")
+        modPreview(bottom, 3f)
+
+        modHeader("圆角")
         modChoiceRow("圆角", listOf("直角", "小圆角", "中圆角", "大圆角"), radius) {
             radius = it
             UiPrefs.put(moduleId, "radius", it)
         }
 
-        modHeader("拨号底部背景")
-        modPreview(bottom, 3f)
-        modActionRow("选择图片", "电话 1 / 电话 2 按钮下的那块白板", { pickerBottom.launch("image/*") })
-
         modActionRow("恢复默认图片", "删除键区与底部自定义图", {
             scope.launch {
                 ModConfigRepo.delete(moduleId, "keypad.png")
                 ModConfigRepo.delete(moduleId, "bottom.png")
+                ModConfigRepo.delete(moduleId, "bg.png")
                 reloadKeypad()
                 reloadBottom()
                 status = "已恢复默认图片"
@@ -849,55 +833,86 @@ fun DialpadPageContent(moduleId: String) {
             },
             onReset = {
                 scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "0") }
-                status = "已恢复默认"
+                status = "圆角已重置"
             },
         )
         if (status.isNotEmpty()) modNote(status)
     }
 }
-
 // ---------------------------------------------------------------- 超级卡包底图
 
-private val cardSlots = listOf("支付卡", "相机包")
 
 @Composable
 fun SuperCardPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
-    var picking by remember { mutableStateOf(-1) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val slot = picking
-        if (uri != null && slot >= 0) scope.launch {
-            val name = "card_${slot}.png"
-            status = if (ModConfigRepo.saveImageAs(moduleId, uri, name)) {
-                "${cardSlots[slot]} 已选图"
-            } else "保存失败"
+    val (panel, reloadPanel) = rememberImage(moduleId, "bg.png")
+    val (payCard, reloadPay) = rememberImage(moduleId, "bg_paycard.png")
+    val (cameraCard, reloadCamera) = rememberImage(moduleId, "bg_camera_card.png")
+
+    val pickPanel = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg.png")) "面板背景已选图" else "保存失败"
+            reloadPanel()
+        }
+    }
+    val pickPay = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg_paycard.png")) "支付卡底图已选图" else "保存失败"
+            reloadPay()
+        }
+    }
+    val pickCamera = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg_camera_card.png")) "相机卡底图已选图" else "保存失败"
+            reloadCamera()
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modNote("先在下面逐张选图（居中裁成 1152×1864），选完点「应用下面修改的全部」一次性写入")
-        cardSlots.forEachIndexed { index, label ->
-            val (bitmap, reload) = rememberImage(moduleId, "card_${index}.png")
-            modHeader(label)
-            modPreview(bitmap, 1152f / 1864f)
-            modActionRow(if (bitmap == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "", {
-                picking = index
-                picker.launch("image/*")
-            })
-            modActionRow("恢复默认", "删除该卡片底图", {
-                scope.launch { ModConfigRepo.delete(moduleId, "card_${index}.png"); reload() }
-            })
-        }
+        modNote("桌面右下角划出卡包查看效果；记忆卡只在卡包管理页显示，不在这里改")
+
+        modHeader("卡包面板背景")
+        modPreview(panel, 0.6f)
+        modActionRow(if (panel == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "整个卡包面板的底图", {
+            pickPanel.launch("image/*")
+        })
+        modActionRow("恢复默认", "删除面板底图", {
+            scope.launch { ModConfigRepo.delete(moduleId, "bg.png"); reloadPanel() }
+        })
+
+        modHeader("支付卡底图")
+        modPreview(payCard, 1152f / 1864f)
+        modActionRow(if (payCard == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "划出卡包后看到的支付卡", {
+            pickPay.launch("image/*")
+        })
+        modActionRow("恢复默认", "删除支付卡底图", {
+            scope.launch { ModConfigRepo.delete(moduleId, "bg_paycard.png"); reloadPay() }
+        })
+
+        modHeader("相机卡底图")
+        modPreview(cameraCard, 1152f / 1864f)
+        modActionRow(if (cameraCard == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "卡包里的相机快捷卡", {
+            pickCamera.launch("image/*")
+        })
+        modActionRow("恢复默认", "删除相机卡底图", {
+            scope.launch { ModConfigRepo.delete(moduleId, "bg_camera_card.png"); reloadCamera() }
+        })
+
         modApplyBar(
-            applyText = "应用下面修改的全部",
+            applyText = "应用并重启卡包",
             resetText = "恢复全部默认",
-            restartPackages = listOf("com.android.systemui"),
-            onApply = { status = "已应用，SystemUI 会自动重启" },
+            restartPackages = listOf("com.vivo.card", "com.vivo.upslide", "com.vivo.cardstore"),
+            onApply = { status = "已应用，卡包进程会自动重启" },
             onReset = {
                 scope.launch {
-                    cardSlots.indices.forEach { ModConfigRepo.delete(moduleId, "card_${it}.png") }
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                    ModConfigRepo.delete(moduleId, "bg_paycard.png")
+                    ModConfigRepo.delete(moduleId, "bg_camera_card.png")
+                    reloadPanel()
+                    reloadPay()
+                    reloadCamera()
                     status = "已恢复全部默认"
                 }
             },
@@ -905,7 +920,6 @@ fun SuperCardPageContent(moduleId: String) {
         if (status.isNotEmpty()) modNote(status)
     }
 }
-
 // ---------------------------------------------------------------- 点击框透明度
 
 @Composable
