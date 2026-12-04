@@ -106,7 +106,7 @@ object RedDotHooks {
     private fun onUpdaterView(view: View) {
         if (!UpdateFakeState.enabled()) {
             UpdateFakeState.restore(view)
-            UpdateFakeState.restoreText(view)
+            (view as? android.widget.TextView)?.let { UpdateFakeState.restoreText(it) }
             UpdateFakeState.restoreDesc(view)
             return
         }
