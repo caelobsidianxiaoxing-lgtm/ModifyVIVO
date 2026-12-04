@@ -47,6 +47,17 @@ object ExtraHooks {
         hookImageSetter()
     }
 
+    /** 让 Engine 设背景时跳过本文件的 Hook，避免二次替换 */
+    fun <T> withoutHook(block: () -> T): T {
+        val prev = BUSY.get()
+        BUSY.set(true)
+        try {
+            return block()
+        } finally {
+            BUSY.set(prev)
+        }
+    }
+
     // ------------------------------------------------------------ 背景层
 
     private fun hookBackground(method: String) {

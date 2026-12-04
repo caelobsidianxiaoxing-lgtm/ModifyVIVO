@@ -210,15 +210,23 @@ fun BackgroundPageContent(moduleId: String) {
         )
 
         modHeader("背景覆盖范围")
-        val RANGE_KEYS = listOf("settings_home","settings_sub","updater","phone","sms","contacts","more_apps")
-        val ranges = remember { mutableStateMapOf<String, Boolean>().apply { RANGE_KEYS.forEach { put(it, UiPrefs.bool(moduleId, it, true)) } } }
+        val RANGE_KEYS = listOf(
+            "settings_home", "settings_sub", "updater",
+            "dialer", "contacts", "sms_list", "sms_chat", "more_apps",
+        )
+        val ranges = remember {
+            mutableStateMapOf<String, Boolean>().apply {
+                RANGE_KEYS.forEach { put(it, UiPrefs.bool(moduleId, it, true)) }
+            }
+        }
         listOf(
             "settings_home" to "设置首页",
             "settings_sub" to "设置二级 / 三级页面",
             "updater" to "系统升级页",
-            "phone" to "电话",
-            "sms" to "短信",
-            "contacts" to "联系人",
+            "dialer" to "拨号界面（含底部拨号栏）",
+            "contacts" to "联系人全部界面",
+            "sms_list" to "短信列表",
+            "sms_chat" to "短信会话（含底部输入栏）",
             "more_apps" to "更多系统应用",
         ).forEach { (key, label) ->
             modSwitchRow(label, "应用后该界面使用同一张背景", ranges[key] ?: true) {
@@ -238,9 +246,12 @@ fun BackgroundPageContent(moduleId: String) {
                             moduleId, offset, mode, alpha.toInt(),
                         )
                         ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
-                        // 覆盖范围写到目标进程能读的文件，否则开关不生效
-                        ModConfigRepo.write(moduleId, "ranges.txt", RANGE_KEYS.filter { key -> ranges[key] == true }.joinToString("\n"))
                         ModConfigRepo.write(moduleId, "click_alpha.txt", "$level1\n$level2")
+                        // 覆盖范围写到目标进程能读的文件，否则开关不生效
+                        ModConfigRepo.write(
+                            moduleId, "ranges.txt",
+                            RANGE_KEYS.filter { key -> ranges[key] == true }.joinToString("\n"),
+                        )
                         status = if (ok) "已应用（需要重启目标应用）" else "应用失败（检查 root）"
                     }
                 }
@@ -258,93 +269,6 @@ fun BackgroundPageContent(moduleId: String) {
         if (status.isNotEmpty()) modNote(status)
     }
 }
-
-// ---------------------------------------------------------------- 背景图与效果
-
-@Composable
-fun BackgroundEffectPageContent(moduleId: String) {
-    val scope = rememberCoroutineScope()
-    val (bitmap, reload) = rememberImage(moduleId, "bg.png")
-    var status by remember { mutableStateOf("") }
-    var mode by remember { mutableIntStateOf(UiPrefs.int(moduleId, "mode", 0)) }
-    var offset by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "offset", 0.5f)) }
-    var alpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "alpha", 0f)) }
-    var pending by remember { mutableStateOf<android.net.Uri?>(null) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        pending = uri
-        if (uri != null) {
-            scope.launch {
-                ModConfigRepo.saveProcessedBackground(moduleId, uri, offset, mode, alpha.toInt())
-                reload()
-                status = "已选择，点「应用」生效"
-            }
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modHeader("预览")
-        modPreview(bitmap, 0.5f, "未选择")
-        modActionRow("选择图片", "选一张图，选效果，预览后点应用", { picker.launch("image/*") })
-
-        modHeader("图片效果")
-        modChoiceRow("效果", listOf("原图直用", "顶部渐变", "整体透明", "顶部渐变(深色)"), mode) {
-            mode = it
-            UiPrefs.put(moduleId, "mode", it)
-        }
-
-        modHeader("纵向位置")
-        modSliderRow(
-            title = "裁切位置",
-            summary = when {
-                offset < 0.34f -> "顶部 ${(offset * 100).toInt()}%"
-                offset > 0.66f -> "底部 ${(offset * 100).toInt()}%"
-                else -> "居中 ${(offset * 100).toInt()}%"
-            },
-            value = offset,
-            range = 0f..1f,
-            onValueChange = { offset = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "offset", offset) },
-        )
-
-        modSliderRow(
-            title = "整体透明度",
-            summary = "${alpha.toInt()}%（0 = 原图完全显示）",
-            value = alpha,
-            range = 0f..100f,
-            onValueChange = { alpha = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
-        )
-
-        modApplyBar(
-            applyText = "应用（需要 root）",
-            onApply = {
-                val uri = pending
-                if (uri == null) {
-                    status = "请先选择一张图片"
-                } else {
-                    scope.launch {
-                        val ok = ModConfigRepo.saveProcessedBackground(moduleId, uri, offset, mode, alpha.toInt())
-                        reload()
-                        status = if (ok) "已应用（UI 预览阶段，未注入）" else "保存失败"
-                    }
-                }
-            },
-            onReset = {
-                mode = 0; offset = 0.5f; alpha = 0f
-                UiPrefs.put(moduleId, "mode", 0)
-                UiPrefs.put(moduleId, "offset", 0.5f)
-                UiPrefs.put(moduleId, "alpha", 0f)
-                status = "已恢复默认"
-            },
-        )
-        if (status.isNotEmpty()) modNote(status)
-    }
-}
-
-// ---------------------------------------------------------------- 账号区文字与头像
-
-@Composable
 fun AccountPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (avatar, reload) = rememberImage(moduleId, "avatar.png")
@@ -763,13 +687,13 @@ fun SystemCardPageContent(moduleId: String) {
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f, fadePercent = 0)) "卡片 A 已选择（已裁切）" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 810f, fadePercent = 0, spreadPercent = 35)) "卡片 A 已选择（已裁切）" else "保存失败"
             reloadA()
         }
     }
     val pickerB = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 780f)) "卡片 B 已选择（已裁切）" else "保存失败"
+            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 780f, spreadPercent = 35)) "卡片 B 已选择（已裁切）" else "保存失败"
             reloadB()
         }
     }

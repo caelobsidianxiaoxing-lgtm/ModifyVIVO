@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -77,73 +78,61 @@ private val moduleEntries = listOf(
         id = "background",
         icon = Icons.Filled.Brush,
         title = "背景自定义",
-        summary = "设置界面的背景与文字样式",
+        summary = "背景、效果与点击框透明度",
     ),
     ModuleEntry(
         id = "game_sidebar",
         icon = Icons.Filled.SportsEsports,
         title = "游戏侧边栏背景",
-        summary = "支持左右两侧独立调节透明度",
+        summary = "待开发",
     ),
     ModuleEntry(
         id = "account",
         icon = Icons.Filled.AccountCircle,
         title = "账号区文字与头像",
-        summary = "自定义顶部两行文字，以及左侧头像（上传后自动裁切为圆形）。",
+        summary = "顶部两行文字与头像",
     ),
     ModuleEntry(
         id = "status_text",
         icon = Icons.Filled.Subtitles,
         title = "修改右侧小字",
-        summary = "已开启 / 已连接 / 已关闭 等状态文字统一替换。",
+        summary = "状态小字统一替换",
     ),
     ModuleEntry(
         id = "menu_text",
         icon = Icons.Filled.TextFields,
         title = "基础一级菜单文字",
-        summary = "设置首页一级菜单改名，另带文字透明度调节。",
+        summary = "设置首页菜单改名与透明度",
     ),
     ModuleEntry(
         id = "device_info",
         icon = Icons.Filled.Info,
         title = "关于本机信息",
-        summary = "查看或修改本机的型号、处理器、内存、存储等硬件参数。",
+        summary = "型号、处理器、内存等参数",
     ),
     ModuleEntry(
         id = "system_card",
         icon = Icons.Filled.CardGiftcard,
         title = "系统卡片修改",
-        summary = "自定义“关于本机”顶部的图片，以及系统升级页的大卡片背景。",
+        summary = "顶部图片与升级页卡片",
     ),
     ModuleEntry(
         id = "super_card",
         icon = Icons.Filled.Layers,
         title = "超级卡包底图",
-        summary = "修改右下角划出的卡片面板背景，可通过指定资源名称来替换底图。",
+        summary = "卡片面板底图",
     ),
     ModuleEntry(
         id = "fingerprint",
         icon = Icons.Filled.Fingerprint,
         title = "指纹弹窗背景",
-        summary = "自定义支付时出现的液态小弹窗背景图。",
+        summary = "支付弹窗背景图",
     ),
     ModuleEntry(
         id = "dialpad",
         icon = Icons.Filled.PhoneAndroid,
         title = "电话拨号界面更改",
-        summary = "修改拨号键区与底部背景图，支持选图、调节透明度及设置圆角。",
-    ),
-    ModuleEntry(
-        id = "bg_effect",
-        icon = Icons.Filled.Image,
-        title = "背景图与效果",
-        summary = "单独调节裁切位置、顶部渐隐与整体透明度。",
-    ),
-    ModuleEntry(
-        id = "click_alpha",
-        icon = Icons.Filled.Opacity,
-        title = "点击框透明度",
-        summary = "一级与二三级界面的点击框透明度分开调节。",
+        summary = "键区与底部底图、圆角",
     ),
 )
 
@@ -247,7 +236,7 @@ private fun ModulePlaceholderMiuix(
         ) {
             Spacer(Modifier.height(12.dp))
             moduleEntries.forEach { entry ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)) {
                     ArrowPreference(
                         title = entry.title,
                         summary = entry.summary,

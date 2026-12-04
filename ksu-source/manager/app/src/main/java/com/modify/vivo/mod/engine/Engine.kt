@@ -82,7 +82,9 @@ object Engine {
 
         // 3) TextView.setText / setHint（before 改写参数）
         val textCallback = object : XC_MethodHook() {
+            // 我们自己改文本时不要再进一次，避免来回套
             override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                if (REPLACING.get()) return
                 val tv = param.thisObject as? TextView ?: return
                 val original = param.args?.getOrNull(0) as? CharSequence ?: return
                 Guard.protect {
@@ -174,6 +176,17 @@ object Engine {
         monitorsInstalled = true
     }
 
+    /** 统一的文本写入：置位 REPLACING，避免触发自己的 setText Hook */
+    private fun setTvText(tv: TextView, value: CharSequence) {
+        if (tv.text?.toString() == value.toString()) return
+        REPLACING.set(true)
+        try {
+            Guard.protect { tv.text = value }
+        } finally {
+            REPLACING.set(false)
+        }
+    }
+
     private fun applyDeviceName(tv: TextView) {
         if (ViewKit.idName(tv) != "title") return
         if (tv.text?.toString()?.trim() != "设备名称") return
@@ -183,7 +196,7 @@ object Engine {
 
         val target = findSummaryView(tv) ?: return
         if (target.text?.toString() != name) {
-            Guard.protect { target.text = name }
+            setTvText(target, name)
         }
     }
 
@@ -238,14 +251,17 @@ object Engine {
     }
 
     private fun replaceBackground(view: View, resId: Int) {
-        // vivo_global_auth_container / screenShotBgView 这类是控件 id，不是资源名
-        val resName = ViewKit.idName(view)
-            ?: ViewKit.resName(view, resId)?.substringAfterLast('/')
+        // 优先用资源名（bg_paycard00 这类），控件 id 只作兜底
+        val resName = ViewKit.resName(view, resId)?.substringAfterLast('/')
+            ?: ViewKit.idName(view)
             ?: return
-        val module = candidates(iconHandlers, resName).firstOrNull() ?: return
-        applyImage(view, module, resName) { drawable -> view.background = drawable }
-    }
 
+        val module = candidates(iconHandlers, resName).firstOrNull() ?: return
+
+        // bg_paycard00 → bg_paycard，支持一张图管全部
+        val key = resName.replace(Regex("[0-9]+$"), "").ifEmpty { resName }
+        applyImage(view, module, key) { drawable -> view.background = drawable }
+    }
     private fun applyImage(view: View, module: String, key: String, set: (android.graphics.drawable.Drawable) -> Unit) {
         val map = iconMap(module)
         val target = map[key] ?: key
@@ -403,7 +419,7 @@ object Engine {
                 UpdateFakeState.restoreText(view)
                 val text = view.text
                 if (text != null) {
-                    replaceText(view, text)?.let { view.text = it }
+                    replaceText(view, text)?.let { setTvText(view, it) }
                     applyDeviceName(view)
                     applyTextAlpha(view)
                 }
@@ -411,7 +427,8 @@ object Engine {
             is ImageView -> {
                 if (packageName == "com.android.settings" && hideLogoEnabled()) {
                     val lid = ViewKit.idName(view)?.lowercase().orEmpty()
-                    if (lid.contains("origin") || lid.contains("logo")) {
+                    // 只隐藏品牌 logo，不要碰顶部图片（iv_origin / banner / product_model）
+                    if (lid in BRAND_LOGO_IDS) {
                         Guard.protect { view.visibility = View.GONE }
                     }
                 }
@@ -450,6 +467,12 @@ object Engine {
     private var hideLogoCache: Pair<Long, Boolean>? = null
 
     /** device_info/hide_logo.on 存在则隐藏关于本机 logo（带 mtime 缓存） */
+    /** 真正的品牌 logo，不含顶部图片 */
+    private val BRAND_LOGO_IDS = setOf(
+        "origin_logo", "vivo_logo", "iqoo_logo",
+        "brand_logo", "logo_view", "logo_iv",
+    )
+
     private fun hideLogoEnabled(): Boolean {
         val mtime = ModFiles.mtime("device_info", "hide_logo.on")
         hideLogoCache?.let { if (it.first == mtime) return it.second }
@@ -473,26 +496,10 @@ object Engine {
         if (packageName == "com.bbk.updater" &&
             (resName == "card_up_title" || resName == "already_newest")
         ) return null
-
-        // 系统升级：伪装版本号 99999
-        if (packageName == "com.bbk.updater" && UpdateFakeState.enabled()) {
-            val text = original.toString().trim()
-
-            // card_version 显示的是完整版本串（PD2505D_A_17.1...），直接换成 99999
-            if (resName == "card_version") {
-                UpdateFakeState.rememberText(tv, original)
-                return "99999"
-            }
-
-            // 其他形如 17.1.11.14 的版本串也换成 99999
-            if (text.matches(Regex("\\d+\\.\\d+\\.\\d+([-_].*)?")) && text.length <= 24) {
-                UpdateFakeState.rememberText(tv, original)
-                return "99999"
-            }
-        }
-
         // 关于本机：只在该页生效，避免污染设置首页的 title/summary
         val aboutPage = isAboutPhone(tv)
+
+
 
         if (aboutPage && resName == "title") {
             val labels = ModFiles.readMap("device_info", "labels.txt")
@@ -501,12 +508,12 @@ object Engine {
             val newLabel = labels[key]?.takeIf { it.isNotBlank() }
             if (newLabel != null) {
                 rows[key]?.takeIf { it.isNotBlank() }?.let { value ->
-                    Guard.protect { findSummaryView(tv)?.text = value }
+                    findSummaryView(tv)?.let { setTvText(it, value) }
                 }
                 return newLabel
             }
             rows[key]?.takeIf { it.isNotBlank() }?.let { value ->
-                Guard.protect { findSummaryView(tv)?.text = value }
+                findSummaryView(tv)?.let { setTvText(it, value) }
             }
         }
 
@@ -549,53 +556,30 @@ object Engine {
      * 卡包：面板用 super_card/bg.png，单张卡用 card_<slot>.png。
      * 真机面板在 com.vivo.upslide，卡包渲染在 com.vivo.cardstore。
      */
+    /**
+     * 卡包：只处理面板背景 + 支付卡 + 相机卡。
+     *
+     * 记忆卡只在卡包管理界面显示，桌面划出的面板看不到它，
+     * 所以不做槽位替换，避免乱换。
+     */
     private fun applyCardPanel(view: View) {
-        val id = ViewKit.idName(view)?.lowercase()
+        val id = ViewKit.idName(view)?.lowercase() ?: return
 
         // 面板整体背景
-        if (id != null && (id.contains("screenshotbgview") || id.contains("cardbgview") ||
-                id.contains("cardpanel") || id.contains("backgroundview") ||
-                id.contains("backimage"))
+        if (id.contains("screenshotbgview") || id.contains("cardbgview") ||
+            id.contains("cardpanel") || id.contains("backgroundview") ||
+            id.contains("backimage")
         ) {
             AssetLocator.find("super_card", "bg.png")?.let { setBackground(view, it) }
-                ?: AssetLocator.find("super_card", "super_card.png")?.let { setBackground(view, it) }
             return
         }
 
-        // 单张卡片
-        applySuperCardItem(view)
-    }
-    /** 单张卡片底图：按父容器索引取 card_<slot>.png */
-    private fun applySuperCardItem(view: View) {
-        if (view !is ImageView) return
-        if (view.width < 300 || view.height < 400) return
-
-        val slot = slotOf(view)
-        if (slot < 0) return
-
-        val file = AssetLocator.find("super_card", "card_$slot.png") ?: return
-        val bitmap = ModImages.load(file) ?: return
-        if (bitmap.width <= 1 || bitmap.height <= 1) return
-
-        val level = ModFiles.readInt("super_card", "radius.txt") ?: 0
-        val rad = level.coerceIn(0, 3) * 8 * view.resources.displayMetrics.density
-
-        Guard.protect {
-            Originals.save(view, "drawable", view.drawable)
-            if (rad > 0f) {
-                val rd = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
-                    .create(view.resources, bitmap)
-                rd.cornerRadius = rad
-                view.setImageDrawable(rd)
-            } else {
-                view.setImageDrawable(BitmapDrawable(view.resources, bitmap))
-            }
-            view.imageTintList = null
-            view.scaleType = ImageView.ScaleType.CENTER_CROP
+        // 支付卡 / 相机卡底图
+        if (id.contains("paycard") || id.contains("camera_card") || id.contains("cameracard")) {
+            val name = if (id.contains("camera")) "bg_camera_card" else "bg_paycard"
+            AssetLocator.find("super_card", name)?.let { setBackground(view, it) }
         }
     }
-
-    /** 向上找卡片容器，用子索引作为槽位；找不到返回 -1 */
     private fun slotOf(view: View): Int {
         var cur: View? = view
         repeat(10) {
@@ -654,16 +638,28 @@ object Engine {
      *
      * keypad.png / bottom.png / key_<字符>.png 分别对应键区、底部、单键。
      */
+    /**
+     * 拨号界面（真机实测）：
+     *   #dialpad_view / #dialpad_list    键区（外层 + GridView）
+     *   #dialpad_bottom_layout / #BottomRl / #dialpad_bottom_space  底部
+     *   数字键：无 id 的 LinearLayout，子 TextView #text_1
+     *
+     * keypad.png 同时铺外层和 GridView，保证上方不留白；
+     * bottom.png 同时铺底部三块；
+     * radius.txt 对两者都生效。
+     */
     private fun applyDialpadKey(view: View) {
         val id = ViewKit.idName(view)?.lowercase().orEmpty()
+        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
+        val radPx = level.coerceIn(0, 3) * 8 * view.resources.displayMetrics.density
 
-        if (id == "dialpad_list" || id == "dialpad_view") {
-            AssetLocator.find("dialpad", "keypad.png")?.let { setBackground(view, it) }
+        if (id == "dialpad_view" || id == "dialpad_list") {
+            AssetLocator.find("dialpad", "keypad.png")?.let { setBackgroundRounded(view, it, radPx) }
             return
         }
 
         if (id.startsWith("dialpad_bottom") || id == "bottomrl") {
-            AssetLocator.find("dialpad", "bottom.png")?.let { setBackground(view, it) }
+            AssetLocator.find("dialpad", "bottom.png")?.let { setBackgroundRounded(view, it, radPx) }
             return
         }
 
@@ -679,14 +675,12 @@ object Engine {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
 
-        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
-        val rad = level.coerceIn(0, 3) * 8 * group.resources.displayMetrics.density
-
         Guard.protect {
-            if (rad > 0f) {
+            Originals.save(group, "background", group.background)
+            if (radPx > 0f) {
                 val rd = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
                     .create(group.resources, bitmap)
-                rd.cornerRadius = rad
+                rd.cornerRadius = radPx
                 group.background = rd
             } else {
                 group.background = BitmapDrawable(group.resources, bitmap)
@@ -694,7 +688,24 @@ object Engine {
         }
     }
 
-    /** 数字键字符：子 TextView id=text_1 */
+    /** 支持圆角的设背景 */
+    private fun setBackgroundRounded(view: View, file: File, radPx: Float) {
+        val bitmap = ModImages.load(file) ?: return
+        if (bitmap.width <= 1 || bitmap.height <= 1) return
+        ExtraHooks.withoutHook {
+            Guard.protect {
+                Originals.save(view, "background", view.background)
+                if (radPx > 0f) {
+                    val rd = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+                        .create(view.resources, bitmap)
+                    rd.cornerRadius = radPx
+                    view.background = rd
+                } else {
+                    view.background = BitmapDrawable(view.resources, bitmap)
+                }
+            }
+        }
+    }
     private fun findKeyLabel(group: ViewGroup): String? {
         for (i in 0 until group.childCount) {
             val c = group.getChildAt(i)
@@ -709,9 +720,11 @@ object Engine {
     private fun setBackground(view: View, file: File) {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
-        Guard.protect {
-            Originals.save(view, "background", view.background)
-            view.background = BitmapDrawable(view.resources, bitmap)
+        ExtraHooks.withoutHook {
+            Guard.protect {
+                Originals.save(view, "background", view.background)
+                view.background = BitmapDrawable(view.resources, bitmap)
+            }
         }
     }
 
@@ -930,11 +943,12 @@ object WindowBg {
 
     /** 包名 → 模块目录（供 ExtraHooks 的 PhoneWindow 拦截共用） */
     fun moduleFor(pkg: String, isBiometric: Boolean = false): String = when {
+        // 拨号、短信、联系人、设置统一走 background 的窗口背景
+        // dialpad 模块只负责键区与底部那块图
         isBiometric -> "fingerprint"
         pkg.contains("fingerprint") -> "fingerprint"
         pkg == "com.vivo.upslide" || pkg == "com.vivo.card" ||
             pkg == "com.vivo.cardstore" -> "super_card"
-        pkg == "com.android.phone" || pkg.contains("dialer") -> "dialpad"
         pkg.contains("game") -> "game_sidebar"
         else -> "background"
     }
@@ -956,21 +970,49 @@ object WindowBg {
         return drawable
     }
 
+    /**
+     * 界面归类：决定 background/ranges.txt 里哪一个开关管这块界面。
+     *
+     * settings_home  设置首页
+     * settings_sub   设置二级 / 三级（SubSettings、带 $ 的内部 Activity）
+     * updater        系统升级页
+     * dialer         拨号（含底部拨号栏）
+     * contacts       联系人全部界面
+     * sms_list       短信列表
+     * sms_chat       短信会话（含底部输入栏）
+     * more_apps      其他
+     */
+    private fun rangeKeyOf(activity: Activity): String {
+        val pkg = activity.packageName
+        val cn = activity.javaClass.name
+        val lc = cn.lowercase()
+        return when {
+            pkg == "com.android.settings" -> {
+                val isSub = cn.contains("SubSettings") || cn.contains("$") ||
+                    lc.contains("subsettings")
+                if (isSub) "settings_sub" else "settings_home"
+            }
+            pkg == "com.bbk.updater" -> "updater"
+            pkg == "com.android.contacts" -> {
+                val isDialer = lc.contains("dialer") || lc.contains("dialtacts") ||
+                    lc.contains("twelvekey") || lc.contains("dialpad")
+                if (isDialer) "dialer" else "contacts"
+            }
+            pkg == "com.android.phone" -> "dialer"
+            pkg == "com.android.mms" -> {
+                val isChat = lc.contains("conversation") || lc.contains("compose") ||
+                    lc.contains("chat") || lc.contains("messagelist")
+                if (isChat) "sms_chat" else "sms_list"
+            }
+            else -> "more_apps"
+        }
+    }
+
     /** background/ranges.txt：按界面类型过滤；文件不存在则全部允许 */
     private fun rangeAllowed(activity: Activity): Boolean {
         val list = ModFiles.readList("background", "ranges.txt")
         if (list.isEmpty()) return true
-        val pkg = activity.packageName
-        val cn = activity.javaClass.name
-        val isHome = cn.contains("Settings") && !cn.contains("SubSettings") && !cn.contains("$")
-        return when {
-            pkg == "com.android.settings" -> list.contains(if (isHome) "settings_home" else "settings_sub")
-            pkg == "com.bbk.updater" -> list.contains("updater")
-            pkg == "com.android.phone" -> list.contains("phone")
-            pkg == "com.android.mms" -> list.contains("sms")
-            pkg == "com.android.contacts" -> list.contains("contacts")
-            else -> list.contains("more_apps")
-        }
+        return list.contains(rangeKeyOf(activity))
     }
 
     fun apply(activity: Activity) {

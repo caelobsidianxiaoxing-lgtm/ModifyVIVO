@@ -524,19 +524,19 @@ private fun NoShotCard() {
 private fun UpdateFakeCard() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdateFakeEnabled() }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdaterBlocked() }
     Card(
         modifier = Modifier
             .padding(top = 12.dp)
             .fillMaxWidth(),
     ) {
         SwitchPreference(
-            title = "系统升级伪装",
-            summary = "关闭系统升级入口，隐藏红点，版本号显示 9999（不会真的升级）",
+            title = "禁止系统升级联网",
+            summary = "断掉系统升级器的网络，查不到新版本就不会有红点（界面保持原样）",
             checked = enabled,
             onCheckedChange = { checked ->
                 enabled = checked
-                scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
+                scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setBlockUpdater(checked) }
             },
         )
     }

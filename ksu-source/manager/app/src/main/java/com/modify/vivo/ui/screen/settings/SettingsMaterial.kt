@@ -442,18 +442,18 @@ private fun NoShotSegmented() {
 private fun UpdateFakeSegmented() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdateFakeEnabled() }
+    LaunchedEffect(Unit) { enabled = com.modify.vivo.mod.config.ModConfigRepo.isUpdaterBlocked() }
     SegmentedColumn(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
         content = listOf({
             SegmentedSwitchItem(
                 icon = Icons.Filled.SystemUpdate,
-                title = "系统升级伪装",
-                summary = "关闭系统升级入口，隐藏红点，版本号显示 9999（不会真的升级）",
+                title = "禁止系统升级联网",
+                summary = "断掉系统升级器的网络，查不到新版本就不会有红点（界面保持原样）",
                 checked = enabled,
                 onCheckedChange = { checked ->
                     enabled = checked
-                    scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setUpdateFake(checked) }
+                    scope.launch { com.modify.vivo.mod.config.ModConfigRepo.setBlockUpdater(checked) }
                 },
             )
         })

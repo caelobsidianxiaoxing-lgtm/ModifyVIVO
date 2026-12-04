@@ -114,6 +114,49 @@ object ImageProcessor {
         canvas.drawRect(0f, 0f, bitmap.width.toFloat(), fadeEnd, paint)
     }
 
+    /**
+     * 底部颜色蔓延：取图片最后几行的平均色，
+     * 从 strength% 高度开始向下渐变到这个颜色，
+     * 让底图边缘和页面背景过渡自然，而不是硬贴上一块。
+     */
+    fun applyBottomSpread(bitmap: Bitmap, strength: Int) {
+        val pct = strength.coerceIn(0, 70)
+        if (pct <= 0) return
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return
+
+        val fadeStart = (h * (1f - pct / 100f)).toInt().coerceIn(0, h - 1)
+        if (fadeStart >= h - 1) return
+
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0
+        val sampleRow = (h - 1).coerceAtLeast(0)
+        var x = 0
+        while (x < w) {
+            val c = bitmap.getPixel(x, sampleRow)
+            r += Color.red(c)
+            g += Color.green(c)
+            b += Color.blue(c)
+            n++
+            x += 4
+        }
+        if (n <= 0) return
+        val avg = Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        paint.shader = LinearGradient(
+            0f, fadeStart.toFloat(), 0f, h.toFloat(),
+            intArrayOf(Color.TRANSPARENT, avg),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, fadeStart.toFloat(), w.toFloat(), h.toFloat(), paint)
+    }
+
     /** 整体盖一层白色，0=原图，100=全白 */
     private fun applyAlpha(bitmap: Bitmap, alphaPct: Int) {
         val pct = alphaPct.coerceIn(0, 100)

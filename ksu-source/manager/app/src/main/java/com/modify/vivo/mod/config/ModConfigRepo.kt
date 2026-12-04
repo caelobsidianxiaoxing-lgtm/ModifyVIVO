@@ -323,6 +323,7 @@ object ModConfigRepo {
         aspectH: Float,
         baseWidth: Int = 1440,
         fadePercent: Int = 0,
+        spreadPercent: Int = 0,
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val src = ksuApp.contentResolver.openInputStream(uri)?.use {
@@ -334,6 +335,7 @@ object ModConfigRepo {
             val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
                 ?: return@runCatching false
             if (fadePercent > 0) ImageProcessor.applyTopFade(processed, fadePercent)
+            if (spreadPercent > 0) ImageProcessor.applyBottomSpread(processed, spreadPercent)
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
             tmp.outputStream().use { processed.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -473,6 +475,49 @@ object ModConfigRepo {
                 ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/update_fake/on && echo 1 > /data/bbkcore/modifyvivo/update_fake/off && chmod 644 /data/bbkcore/modifyvivo/update_fake/off")
             }
         }
+    }
+
+    // ------------------------------------------------------------ 系统升级联网
+
+    private const val UPDATER_PKG = "com.bbk.updater"
+    private const val BLOCK_SCRIPT = "/data/adb/service.d/zz_block_updater.sh"
+
+    private fun updaterUid(): Int? = runCatching {
+        val out = ShellUtils.fastCmd(getRootShell(), "dumpsys package " + UPDATER_PKG + " | grep -m1 userId=")
+        Regex("userId=(\\d+)").find(out)?.groupValues?.get(1)?.toInt()
+    }.getOrNull()
+
+    /**
+     * 禁止系统升级器联网。
+     *
+     * 红点和「检测到新版本」都是升级器联网查到之后才会出现，
+     * 直接断掉它的出口，系统自己就会安静下来，界面保持原样。
+     * 规则同时写进 /data/adb/service.d 以便重启后自动恢复。
+     */
+    suspend fun setBlockUpdater(block: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = updaterUid() ?: return@runCatching
+            val shell = getRootShell()
+            val rule = "-m owner --uid-owner " + uid + " -j DROP"
+            if (block) {
+                ShellUtils.fastCmd(shell, "iptables -C OUTPUT " + rule + " 2>/dev/null || iptables -I OUTPUT " + rule)
+                ShellUtils.fastCmd(shell, "mkdir -p /data/adb/service.d")
+                val script = "#!/system/bin/sh\niptables -C OUTPUT " + rule + " 2>/dev/null || iptables -I OUTPUT " + rule + "\n"
+                ShellUtils.fastCmd(shell, "printf '%s' '" + script + "' > " + BLOCK_SCRIPT)
+                ShellUtils.fastCmd(shell, "chmod 755 " + BLOCK_SCRIPT)
+            } else {
+                ShellUtils.fastCmd(shell, "iptables -D OUTPUT " + rule + " 2>/dev/null || true")
+                ShellUtils.fastCmd(shell, "rm -f " + BLOCK_SCRIPT)
+            }
+            File("/data/bbkcore/modifyvivo").mkdirs()
+            File("/data/bbkcore/modifyvivo/updater_block").writeText(if (block) "1" else "0")
+        }
+    }
+
+    suspend fun isUpdaterBlocked(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            File("/data/bbkcore/modifyvivo/updater_block").readText().trim() == "1"
+        }.getOrDefault(false)
     }
 
     suspend fun isUpdateFakeEnabled(): Boolean = withContext(Dispatchers.IO) {
