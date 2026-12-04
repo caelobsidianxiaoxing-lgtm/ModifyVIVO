@@ -369,6 +369,16 @@ object Engine {
         if (packageName == "com.android.contacts") {
             Guard.protect { applyDialpadKey(view) }
         }
+
+        // 卡包面板：com.vivo.card 的 cardBgView / backgroundView
+        if (packageName == "com.vivo.card") {
+            Guard.protect { applyCardPanel(view) }
+        }
+
+        // 指纹卡片圆角
+        if (packageName.contains("fingerprint") || packageName == "com.android.systemui") {
+            Guard.protect { applyFingerprintRadius(view) }
+        }
         when (view) {
             is TextView -> {
                 UpdateFakeState.restoreText(view)
@@ -451,6 +461,44 @@ object Engine {
             if (!newText.isNullOrEmpty()) return newText
         }
         return null
+    }
+
+    /** 卡包面板背景：super_card/bg.png → screenShotBgView.png */
+    private fun applyCardPanel(view: View) {
+        val id = ViewKit.idName(view)?.lowercase() ?: return
+        if (!(id.contains("cardbgview") || id.contains("backgroundview") ||
+                id.contains("cardpanel") || id.contains("screenshotbgview"))
+        ) return
+        val file = AssetLocator.find("super_card", "bg.png")
+            ?: AssetLocator.find("super_card", "super_card.png")
+            ?: return
+        val bitmap = ModImages.load(file) ?: return
+        Guard.protect { view.background = BitmapDrawable(view.resources, bitmap) }
+    }
+
+    /** 指纹卡片圆角：radius.txt 0-3 → 0/8/16/24dp */
+    private fun applyFingerprintRadius(view: View) {
+        val id = ViewKit.idName(view)?.lowercase() ?: return
+        if (!(id.contains("global_auth") || id.contains("finger") || id.contains("biometric"))) return
+        val level = ModFiles.readInt("fingerprint", "radius.txt") ?: return
+        val density = view.resources.displayMetrics.density
+        val radiusPx = (level.coerceIn(0, 3) * 8 * density)
+        if (radiusPx <= 0f) return
+        Guard.protect {
+            val drawable = view.background?.mutate()
+            if (drawable is android.graphics.drawable.GradientDrawable) {
+                drawable.cornerRadius = radiusPx
+                view.background = drawable
+            } else {
+                view.clipToOutline = true
+                view.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
+                    }
+                }
+                view.invalidateOutline()
+            }
+        }
     }
 
     /** 拨号键：dialpad/key_<字符>.png → key.png */
