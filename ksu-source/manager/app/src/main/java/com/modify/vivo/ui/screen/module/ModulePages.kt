@@ -17,6 +17,10 @@ import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -206,6 +210,8 @@ fun BackgroundPageContent(moduleId: String) {
         )
 
         modHeader("背景覆盖范围")
+        val RANGE_KEYS = listOf("settings_home","settings_sub","updater","phone","sms","contacts","more_apps")
+        val ranges = remember { mutableStateMapOf<String, Boolean>().apply { RANGE_KEYS.forEach { put(it, UiPrefs.bool(moduleId, it, true)) } } }
         listOf(
             "settings_home" to "设置首页",
             "settings_sub" to "设置二级 / 三级页面",
@@ -215,9 +221,8 @@ fun BackgroundPageContent(moduleId: String) {
             "contacts" to "联系人",
             "more_apps" to "更多系统应用",
         ).forEach { (key, label) ->
-            var checked by remember { mutableStateOf(UiPrefs.bool(moduleId, key, true)) }
-            modSwitchRow(label, "应用后该界面使用同一张背景", checked) {
-                checked = it
+            modSwitchRow(label, "应用后该界面使用同一张背景", ranges[key] ?: true) {
+                ranges[key] = it
                 UiPrefs.put(moduleId, key, it)
             }
         }
@@ -233,6 +238,8 @@ fun BackgroundPageContent(moduleId: String) {
                             moduleId, offset, mode, alpha.toInt(),
                         )
                         ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
+                        // 覆盖范围写到目标进程能读的文件，否则开关不生效
+                        ModConfigRepo.write(moduleId, "ranges.txt", RANGE_KEYS.filter { key -> ranges[key] == true }.joinToString("\n"))
                         ModConfigRepo.write(moduleId, "click_alpha.txt", "$level1\n$level2")
                         status = if (ok) "已应用（需要重启目标应用）" else "应用失败（检查 root）"
                     }
@@ -1024,63 +1031,53 @@ fun ClickAlphaPageContent(moduleId: String) {
 
 @Composable
 fun GameSidebarPageContent(moduleId: String) {
-    val scope = rememberCoroutineScope()
-    val (left, reloadLeft) = rememberImage(moduleId, "left.png")
-    val (right, reloadRight) = rememberImage(moduleId, "right.png")
-    var leftAlpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "left_alpha", 100f)) }
-    var rightAlpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "right_alpha", 100f)) }
-    var status by remember { mutableStateOf("") }
+    ComingSoonPage(
+        title = "游戏侧边栏",
+        subtitle = "侧边栏背景与图标将在这里配置",
+    )
+}
 
-    val pickLeft = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "left.png", 6f, 10f)) "左侧已选图（已裁切）" else "保存失败"
-            reloadLeft()
-        }
-    }
-    val pickRight = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "right.png", 6f, 10f)) "右侧已选图（已裁切）" else "保存失败"
-            reloadRight()
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modHeader("左侧")
-        modPreview(left, 0.6f, alpha = leftAlpha / 100f)
-        modActionRow("选择左侧图片", "", { pickLeft.launch("image/*") })
-        modActionRow("删除左侧图片", "", {
-            scope.launch { ModConfigRepo.delete(moduleId, "left.png"); reloadLeft(); status = "已删除左侧图片" }
-        })
-        modSliderRow(
-            title = "左侧透明度",
-            summary = "${leftAlpha.toInt()}%",
-            value = leftAlpha,
-            range = 0f..100f,
-            onValueChange = { leftAlpha = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "left_alpha", leftAlpha) },
+/**
+ * 统一的“待开发”占位页。
+ * 上方是发光四角星，下方是功能名与说明，末尾一枚“待开发”胶囊标签。
+ */
+@Composable
+private fun ComingSoonPage(title: String, subtitle: String) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 72.dp, bottom = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = Icons.Filled.AutoAwesome,
+            contentDescription = null,
+            tint = scheme.primary,
+            modifier = Modifier.size(92.dp).alpha(0.92f),
         )
-
-        modHeader("右侧")
-        modPreview(right, 0.6f, alpha = rightAlpha / 100f)
-        modActionRow("选择右侧图片", "", { pickRight.launch("image/*") })
-        modActionRow("删除右侧图片", "", {
-            scope.launch { ModConfigRepo.delete(moduleId, "right.png"); reloadRight(); status = "已删除右侧图片" }
-        })
-        modSliderRow(
-            title = "右侧透明度",
-            summary = "${rightAlpha.toInt()}%",
-            value = rightAlpha,
-            range = 0f..100f,
-            onValueChange = { rightAlpha = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "right_alpha", rightAlpha) },
+        Text(
+            text = title,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(top = 6.dp),
         )
-
-        modApplyBar(
-            restartPackages = listOf("com.vivo.gamecube"),
-            onApply = { status = "已应用，游戏魔盒会自动重启" },
-            onReset = { status = "已恢复默认" },
+        Text(
+            text = subtitle,
+            fontSize = 13.sp,
+            color = scheme.onSurfaceVariant,
         )
-        if (status.isNotEmpty()) modNote(status)
+        Text(
+            text = "待开发",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = scheme.primary,
+            modifier = Modifier
+                .padding(top = 10.dp)
+                .alpha(0.85f),
+        )
     }
 }
 

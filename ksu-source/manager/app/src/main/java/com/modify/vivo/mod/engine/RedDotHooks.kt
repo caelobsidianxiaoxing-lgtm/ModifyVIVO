@@ -6,33 +6,28 @@ import android.view.ViewParent
 import android.widget.TextView
 
 /**
- * 系统升级：关闭升级入口 + 隐藏红点。
+ * 系统升级：关掉升级入口 + 伪装成「已是最新版本」 + 隐藏红点。
  *
- * 真实控件（本机实测）：
- *  设置首页   #vlist_content  desc="系统管理与升级,1"   #title="系统管理与升级"
- *  二级设置页 LinearLayout    desc="系统升级,1"          #title="系统升级"
- *  三级升级页 #version_info_layout desc="检测到OriginOS 7的新版本"
- *              #card_up_title / #card_subtitle / #card_version
- *              #download_controller_view / #progress_button / #vbutton_title
+ * 真机实测（三级页 com.bbk.updater）：
+ *   #version_info_layout / #card_up_title / #card_subtitle / #card_version
+ *   #download_controller_view / #progress_button / #vbutton_title
+ *   #already_newest   —— “当前系统已是最新版本”
  *
- * 红点不是独立 id，而是父容器 contentDescription 末尾的 ",N"。
- * 所以要同时做两件事：清掉 desc 里的计数 + 隐藏尺寸很小的圆点 View。
+ * 首页/二级的红点不是独立控件，而是父容器 contentDescription 末尾的 “,N”。
  */
 object RedDotHooks {
 
-    /** 首页/二级页的升级行标题 */
     private val ROW_TITLES = listOf("系统升级", "系统管理与升级", "软件更新", "系统更新")
+
+    private val TEXT_LATEST = "当前系统已是最新版本"
+    private val TEXT_VERSION = "99999"
 
     fun onView(view: View) {
         val pkg = Engine.packageName
-
-        // 三级升级页（com.bbk.updater）
         if (pkg == "com.bbk.updater") {
             onUpdaterView(view)
             return
         }
-
-        // 首页 + 二级设置页
         if (pkg != "com.android.settings") return
         onSettingsView(view)
     }
@@ -40,14 +35,16 @@ object RedDotHooks {
     // ---------------------------------------------------------------- 设置页
 
     private fun onSettingsView(view: View) {
-        if (!UpdateFakeState.enabled()) { UpdateFakeState.restoreDesc(view); return }
+        if (!UpdateFakeState.enabled()) {
+            UpdateFakeState.restoreDesc(view)
+            return
+        }
 
         val text = (view as? TextView)?.text?.toString()?.trim()
         if (text != null && ROW_TITLES.any { text.contains(it) }) {
             hideRowDot(view)
         }
 
-        // 红点也可能先创建、后填文本，这里对整行容器兜底
         val desc = view.contentDescription?.toString()
         if (desc != null && ROW_TITLES.any { desc.contains(it) }) {
             stripDescCounter(view)
@@ -66,63 +63,116 @@ object RedDotHooks {
         }
     }
 
-    /** 清掉 contentDescription 末尾的 ",1" / ",2" */
+    /** 清掉 contentDescription 末尾的 “,1” / “,2” */
     private fun stripDescCounter(view: View) {
         val desc = view.contentDescription?.toString() ?: return
         val cleaned = desc.replace(Regex(",[0-9]+$"), "")
-        if (cleaned != desc) {
-            UpdateFakeState.rememberDesc(view)
-            Guard.protect { view.contentDescription = cleaned }
-        }
+        if (cleaned == desc) return
+        UpdateFakeState.rememberDesc(view)
+        Guard.protect { view.contentDescription = cleaned }
     }
 
-    /** 隐藏行内尺寸很小的圆点（无 id 也能命中） */
-    private fun hideSmallDots(group: ViewGroup) {
+    /** 递归隐藏行内尺寸很小的圆点 */
+    private fun hideSmallDots(group: ViewGroup, depth: Int = 0) {
+        if (depth > 3) return
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (isSmallDot(child)) UpdateFakeState.hide(child)
-            if (child is ViewGroup) {
-                for (j in 0 until child.childCount) {
-                    val inner = child.getChildAt(j)
-                    if (isSmallDot(inner)) UpdateFakeState.hide(inner)
-                }
-            }
+            if (child is ViewGroup) hideSmallDots(child, depth + 1)
         }
     }
 
     private fun isSmallDot(view: View): Boolean {
         if (view.visibility != View.VISIBLE) return false
         if (view.width <= 0 || view.height <= 0) return false
-        if (view.background == null) return false
-        val max = (16 * view.resources.displayMetrics.density).toInt()
-        return view.width <= max && view.height <= max
+        val hasPaint = view.background != null ||
+            (view is android.widget.ImageView && view.drawable != null)
+        if (!hasPaint) return false
+
+        val max = (20 * view.resources.displayMetrics.density).toInt()
+        if (view.width > max || view.height > max) return false
+        return kotlin.math.abs(view.width - view.height) <= view.width / 2
     }
 
     // ---------------------------------------------------------------- 升级页
 
-    /** 三级升级页：隐藏版本卡片与下载按钮，避免误触升级 */
+    /**
+     * 三级升级页：伪装成「已是最新版本」。
+     *  1. already_newest 显示出来，文案“当前系统已是最新版本”；
+     *  2. card_up_title 改成同一句，card_version 写成 99999，card_subtitle 清空；
+     *  3. 下载按钮 / 检查中 / 更新日志 / 带“更新版本”描述的卡片隐藏；
+     *  4. 红点隐藏。
+     */
     private fun onUpdaterView(view: View) {
-        if (!UpdateFakeState.enabled()) { UpdateFakeState.restore(view); return }
+        if (!UpdateFakeState.enabled()) {
+            UpdateFakeState.restore(view)
+            UpdateFakeState.restoreText(view)
+            UpdateFakeState.restoreDesc(view)
+            return
+        }
 
         val id = ViewKit.idName(view)?.lowercase().orEmpty()
 
-        val isUpgradeEntry = id == "version_info_layout" ||
-            id == "card_up_title" ||
-            id == "card_subtitle" ||
-            id == "card_version" ||
-            id == "download_controller_view" ||
-            id == "progress_button" ||
-            id == "vbutton_title"
+        if (id == "already_newest") {
+            UpdateFakeState.show(view)
+            setText(view, TEXT_LATEST)
+            return
+        }
 
-        if (isUpgradeEntry) {
+        if (id == "card_version") {
+            setText(view, TEXT_VERSION)
+            return
+        }
+
+        if (id == "card_up_title") {
+            setText(view, TEXT_LATEST)
+            return
+        }
+
+        if (id == "card_subtitle") {
+            val tv = view as? TextView ?: return
+            if (!tv.text.isNullOrEmpty()) {
+                UpdateFakeState.rememberText(tv, tv.text)
+                Guard.protect { tv.text = "" }
+            }
+            return
+        }
+
+        val hideIds = setOf(
+            "download_controller_view", "download_controller_layout",
+            "progress_button", "vbutton_title", "checking_layout",
+            "checking_progressbar", "checking_hint", "check_new_update",
+            "content_progress_info_layout", "download_indicator_layout", "download_ball",
+        )
+        if (id in hideIds) {
             UpdateFakeState.hide(view)
             return
         }
 
-        // 无 id 的兜底：desc 里带“新版本/检测到”也算升级提示
-        val desc = view.contentDescription?.toString().orEmpty()
-        if (desc.contains("新版本") || desc.contains("检测到")) {
+        if (view is android.webkit.WebView) {
+            UpdateFakeState.hide(view)
+            return
+        }
+
+        val desc = view.contentDescription?.toString()
+        if (desc != null && (desc.contains("更新版本") ||
+                desc.contains("升级包大小") || desc.contains("检测到"))
+        ) {
+            UpdateFakeState.hide(view)
+            return
+        }
+
+        if (id.contains("red") || id.contains("dot") ||
+            id.contains("badge") || id.contains("new_tip")
+        ) {
             UpdateFakeState.hide(view)
         }
+    }
+
+    private fun setText(view: View, value: String) {
+        val tv = view as? TextView ?: return
+        if (tv.text?.toString() == value) return
+        UpdateFakeState.rememberText(tv, tv.text ?: "")
+        Guard.protect { tv.text = value }
     }
 }

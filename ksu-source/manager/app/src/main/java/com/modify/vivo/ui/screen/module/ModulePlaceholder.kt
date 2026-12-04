@@ -133,6 +133,18 @@ private val moduleEntries = listOf(
         title = "电话拨号界面更改",
         summary = "修改拨号键区与底部背景图，支持选图、调节透明度及设置圆角。",
     ),
+    ModuleEntry(
+        id = "bg_effect",
+        icon = Icons.Filled.Image,
+        title = "背景图与效果",
+        summary = "单独调节裁切位置、顶部渐隐与整体透明度。",
+    ),
+    ModuleEntry(
+        id = "click_alpha",
+        icon = Icons.Filled.Opacity,
+        title = "点击框透明度",
+        summary = "一级与二三级界面的点击框透明度分开调节。",
+    ),
 )
 
 @Composable

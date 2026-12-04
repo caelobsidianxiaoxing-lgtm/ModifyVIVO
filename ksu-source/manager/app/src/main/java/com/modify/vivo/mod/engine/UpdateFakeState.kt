@@ -32,6 +32,13 @@ object UpdateFakeState {
         view.visibility = View.GONE
     }
 
+    /** 反向：把原本隐藏的“已是最新”控件显示出来 */
+    fun show(view: View) {
+        if (!enabled()) return
+        if (!hiddenVisibility.containsKey(view)) hiddenVisibility[view] = view.visibility
+        view.visibility = View.VISIBLE
+    }
+
     fun restore(view: View) {
         val original = hiddenVisibility.remove(view) ?: return
         view.visibility = original

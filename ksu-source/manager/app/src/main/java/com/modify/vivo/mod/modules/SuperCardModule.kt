@@ -23,6 +23,11 @@ object SuperCardModule : FeatureModule {
         "com.bbk.launcher2",
     )
     override val iconIds = setOf(
+        "backImage",
+        "single_card",
+        "card_top",
+        "card_middle",
+        "card_bottom",
         "screenShotBgView",
         "bg_paycard",
         "bg_camera_card",

@@ -46,7 +46,6 @@ object ModuleRegistry {
         listOf(
             com.modify.vivo.mod.modules.BackgroundModule,
             com.modify.vivo.mod.modules.BackgroundEffectModule,
-            com.modify.vivo.mod.modules.GameSidebarModule,
             com.modify.vivo.mod.modules.AccountModule,
             com.modify.vivo.mod.modules.MenuTextModule,
             com.modify.vivo.mod.modules.DeviceInfoModule,
