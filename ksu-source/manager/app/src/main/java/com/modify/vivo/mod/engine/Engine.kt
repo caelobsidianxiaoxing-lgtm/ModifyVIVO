@@ -283,7 +283,7 @@ object Engine {
         Guard.protect {
             REPLACING.set(true)
             try {
-                set(BitmapDrawable(view.resources, bitmap))
+                ExtraHooks.withoutHook { set(BitmapDrawable(view.resources, bitmap)) }
                 if (view is ImageView) view.imageTintList = null
             } finally {
                 REPLACING.set(false)
@@ -641,7 +641,7 @@ object Engine {
             val drawable = view.background?.mutate()
             if (drawable is android.graphics.drawable.GradientDrawable) {
                 drawable.cornerRadius = radiusPx
-                view.background = drawable
+                ExtraHooks.withoutHook { view.background = drawable }
             } else {
                 view.clipToOutline = true
                 view.outlineProvider = object : android.view.ViewOutlineProvider() {
@@ -726,9 +726,13 @@ object Engine {
                 val rd = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
                     .create(group.resources, bitmap)
                 rd.cornerRadius = radPx
-                group.background = rd
+                ExtraHooks.withoutHook {
+                    group.background = rd
+                }
             } else {
-                group.background = BitmapDrawable(group.resources, bitmap)
+                ExtraHooks.withoutHook {
+                    group.background = BitmapDrawable(group.resources, bitmap)
+                }
             }
         }
     }
@@ -862,11 +866,23 @@ object Engine {
     }
 
     /** 立即应用一次 click_alpha（不依赖绘制回调，避免残影） */
+    /**
+     * 应用点击框透明度。
+     *
+     * 关键：只调**背景 Drawable 的 alpha**，不要动 view.alpha。
+     * 之前用 view.alpha，父容器和子控件层层相乘，
+     * 结果整页发白、文字看不清，滑动时还会因为重绘不同步出现残影。
+     */
     private fun applyClickAlphaNow(view: View) {
         val target = clickAlphaFor(view) ?: return
         if (appliedAlpha[view] == target) return
         appliedAlpha[view] = target
-        Guard.protect { view.alpha = target }
+
+        val a = (target.coerceIn(0f, 1f) * 255).toInt()
+        Guard.protect {
+            view.background?.mutate()?.alpha = a
+            view.foreground?.mutate()?.alpha = a
+        }
     }
 
 
@@ -917,12 +933,21 @@ object Engine {
 
     /** 计算某个 View 该用哪个透明度值；null 表示不动 */
     /** 计算某个 View 该用哪个透明度值；null 表示不动 */
+    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
     private fun clickAlphaFor(view: View): Float? {
         val levels = clickAlphaLevels() ?: return null
 
-        // 有 background 或 foreground 才算“可点击的卡片/条”，
-        // 只看 background 会漏掉用 ripple 前景的那些行。
+        // 只处理容器类（分组卡片是 ViewGroup），
+        // 不对 TextView / ImageView 动手，否则文字和图标会被一起压淡。
+        if (view !is ViewGroup) return null
+
+        // 有 background 或 foreground 才算“可点击的卡片”
         if (view.background == null && view.foreground == null) return null
+
+        // 太小的不处理，避免按钮、小图标被误伤
+        val dm = view.resources.displayMetrics
+        if (view.width < dm.widthPixels * 0.5f) return null
+        if (view.height < dm.density * 40) return null
 
         val cn = ((view.context as? Activity)?.javaClass?.name ?: "").lowercase()
         val isDeep = cn.contains("subsettings") || cn.contains("detail") ||
@@ -1164,11 +1189,49 @@ object WindowBg {
      *   第二层：RecyclerView / ListView / 输入栏这类大块容器
      * 列表项（id 含 item）一律跳过，避免把每一行也弄透明。
      */
+    /**
+     * 短信会话页：只让底部输入栏透明，聊天区保持原样。
+     *
+     * 实测 id（Mms.apk）：
+     *   composeMessageLinearLayout  会话页根布局（不能动，否则聊天区一起透明）
+     *   composeBottomFragment       底部输入区
+     *   bottom_menu_toolbar         左下角那排按钮（附件/表情/语音/切换键盘）
+     *   edit_text_input             输入框容器
+     *   embedded_text_editor        输入框本体
+     *   bottom_panel / bottom_sheet_function  展开的底部功能面板
+     */
+    private val SMS_INPUT_BAR_IDS = listOf(
+        "composeBottomFragment",
+        "bottom_menu_toolbar",
+        "edit_text_input",
+        "edit_text",
+        "embedded_text_editor",
+        "bottom_panel",
+        "bottom_sheet_function",
+        "blank_bottom_operate",
+        "bottom_container",
+    )
+
+    private fun makeSmsInputBarTransparent(activity: Activity) {
+        if (activity.packageName != "com.android.mms") return
+        for (name in SMS_INPUT_BAR_IDS) {
+            val id = runCatching {
+                activity.resources.getIdentifier(name, "id", activity.packageName)
+            }.getOrDefault(0)
+            if (id == 0) continue
+            val v = runCatching { activity.findViewById<View>(id) }.getOrNull() ?: continue
+            Guard.protect {
+                Originals.save(v, "sms_bar_bg", v.background)
+                ExtraHooks.withoutHook { v.background = null }
+            }
+        }
+    }
+
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
-        if (pkg != "com.android.mms" && pkg != "com.android.contacts" &&
-            pkg != "com.android.phone"
-        ) return
+        // 短信不走这里：它只需要底部输入栏透明，聊天区要保留，
+        // 由 makeSmsInputBarTransparent 精确处理。
+        if (pkg != "com.android.contacts" && pkg != "com.android.phone") return
 
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
 
@@ -1178,7 +1241,7 @@ object WindowBg {
             if (v.background == null) return
             Guard.protect {
                 Originals.save(v, "content_bg", v.background)
-                v.background = null
+                ExtraHooks.withoutHook { v.background = null }
             }
         }
 
@@ -1239,7 +1302,6 @@ object WindowBg {
         if (!allowPackage(pkg)) return
         if (!rangeAllowed(activity)) return
 
-        val module = moduleFor(pkg, isBiometric)
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
             ?: ModFiles.find(module, "dark.png")
@@ -1252,18 +1314,17 @@ object WindowBg {
         val winAlpha = ModFiles.readInt(module, "window_alpha.txt")
             ?: ModFiles.readInt(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
             ?: 255
-        drawable.alpha = winAlpha.coerceIn(0, 255)
         Guard.protect {
             Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
-            activity.window.setBackgroundDrawable(drawable)
-            clearContentBackground(activity)
-            activity.window.decorView.post {
-                Guard.protect {
-                    activity.window.setBackgroundDrawable(drawable)
-                    activity.window.decorView.setBackground(drawable)
-                    clearContentBackground(activity)
-                }
+            // 只设窗口这一层背景。
+            // 之前还在 decorView 上又设了一次，两层同图叠加，
+            // 滚动时两层重绘不同步，就会出现文字叠影。
+            // 关掉 PhoneWindow 拦截，避免同一张图被解码两次、又被替换一次
+            ExtraHooks.withoutHook {
+                activity.window.setBackgroundDrawable(drawable)
             }
+            clearContentBackground(activity)
+            makeSmsInputBarTransparent(activity)
         }
     }
 }
