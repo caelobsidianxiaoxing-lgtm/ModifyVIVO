@@ -1,5 +1,8 @@
+com.modify.vivo
+com.bbk.account
 com.android.settings
 com.android.systemui
+com.vivo.systemuiplugin
 com.bbk.updater
 com.android.contacts
 com.android.phone
@@ -13,4 +16,3 @@ com.vivo.fingerprint
 com.vivo.fingerprintvit
 com.vivo.gamecube
 com.bbk.launcher2
-com.vivo.systemuiplugin

@@ -163,30 +163,41 @@ object ImageProcessor {
      *
      * strength 控制蔓延强度（0 关闭，100 最强）。
      */
+    /**
+     * 向外蔓延：把卡片边缘擦成透明，让下面的页面背景自然透上来。
+     *
+     * 之前是往边缘填一个采样色，视觉上是“向内收”，所以看着像又叠了一张底图。
+     * 改成 DST_OUT：中心保留原图，靠外一圈逐渐擦掉 alpha，
+     * 卡片就和背后的同款背景连成一片了。
+     *
+     * strength 0-100，越大擦得越多。
+     */
     fun applyRadialSpread(bitmap: Bitmap, strength: Int) {
         val pct = strength.coerceIn(0, 100)
         if (pct <= 0) return
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return
-
-        val edge = edgeAverageColor(bitmap)
+        val w = bitmap.width.toFloat()
+        val h = bitmap.height.toFloat()
+        if (w <= 1f || h <= 1f) return
 
         val canvas = Canvas(bitmap)
+
         val paint = Paint()
-        val radius = maxOf(w, h) * 0.72f
-        // 强度越高，实色环越靠近中心
-        val stop = (0.82f - pct / 100f * 0.42f).coerceIn(0.28f, 0.9f)
+        paint.isAntiAlias = true
+        paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+
+        // 以中心为圆心，半径覆盖到四角
+        val radius = maxOf(w, h) * 0.62f
+        // strength 越大，开始擦除的位置越靠近中心
+        val start = (0.96f - pct / 100f * 0.58f).coerceIn(0.30f, 0.96f)
+
         paint.shader = android.graphics.RadialGradient(
             w / 2f, h / 2f, radius,
-            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edge),
-            floatArrayOf(0f, stop, 1f),
+            intArrayOf(Color.TRANSPARENT, Color.BLACK),
+            floatArrayOf(start, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        canvas.drawRect(0f, 0f, w, h, paint)
     }
-
-    /** 取四条边一圈像素的平均色 */
     private fun edgeAverageColor(bitmap: Bitmap): Int {
         val w = bitmap.width
         val h = bitmap.height

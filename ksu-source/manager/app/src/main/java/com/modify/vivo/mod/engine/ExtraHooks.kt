@@ -157,6 +157,7 @@ object ExtraHooks {
                             f.get(win) as? android.content.Context
                         }.getOrNull() ?: return
                         val activity = ctx as? android.app.Activity ?: return
+                        if (!WindowBg.allowFor(activity)) return
                         val pkg = activity.packageName
                         if (pkg == "android" || pkg == "com.modify.vivo") return
                         if (pkg.contains("pay")) return

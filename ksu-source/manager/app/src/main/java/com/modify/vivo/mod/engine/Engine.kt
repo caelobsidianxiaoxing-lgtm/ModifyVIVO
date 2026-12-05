@@ -57,6 +57,10 @@ object Engine {
         // 成功后再置位，中途失败可重试
 
         // 1) Activity 生命周期：窗口背景 + 全量扫描
+        //
+        // 必须挂 performCreate / performResume，不能只挂 onCreate / onResume。
+        // vivo 的 Settings$XxxActivity 重写了 onResume 且不调 super，
+        // 只挂 onResume 的话二级界面完全收不到回调，背景自然出不来。
         val activityCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                 val activity = param.thisObject as? Activity ?: return
@@ -68,8 +72,16 @@ object Engine {
                 }
             }
         }
-        Guard.protect { XposedHelpers.findAndHookMethod(Activity::class.java, "onResume", activityCallback) }
-        Guard.protect { XposedHelpers.findAndHookMethod(Activity::class.java, "onCreate", Bundle::class.java, activityCallback) }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(Activity::class.java, "performCreate", Bundle::class.java, activityCallback)
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(Activity::class.java, "performResume", activityCallback)
+        }
+        // 兜底：窗口拿到焦点时再补一次，覆盖 performResume 之后才 inflate 的页面
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(Activity::class.java, "onWindowFocusChanged", Boolean::class.javaPrimitiveType, activityCallback)
+        }
 
         // 2) View attach：新出现的控件
         val attachCallback = object : XC_MethodHook() {
@@ -173,6 +185,20 @@ object Engine {
             )
         }
         // 全部装完才置位，中途失败可重试
+
+        // 5) 绘制前补透明度：解决“必须点一下才生效 / 重进要再点一遍”
+        val drawCallback = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val v = param.thisObject as? View ?: return
+                Guard.protect { applyAlphaBeforeDraw(v) }
+            }
+        }
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                View::class.java, "draw",
+                android.graphics.Canvas::class.java, drawCallback,
+            )
+        }
         monitorsInstalled = true
     }
 
@@ -571,23 +597,32 @@ object Engine {
      *
      * 记忆卡只在卡包管理页出现，桌面划出的面板看不到，所以不处理。
      */
+    /** 卡包面板背景（精确 id，不用 contains，避免误伤按钮） */
+    private val CARD_PANEL_IDS = setOf(
+        "cardbgview", "cardpanel", "cardpagecontainer", "backgroundview", "img_bg", "backimage",
+    )
+
+    /** 支付卡 / 相机卡（精确 id） */
+    private val CARD_PAY_IDS = setOf("pay_card", "pay_container")
+    private val CARD_CAMERA_IDS = setOf("camera_card")
+
     private fun applyCardPanel(view: View) {
         val id = ViewKit.idName(view)?.lowercase() ?: return
 
-        if (id.contains("cardbgview") || id.contains("cardpanel") ||
-            id.contains("cardpagecontainer") || id.contains("backgroundview") ||
-            id.contains("img_bg") || id.contains("backimage")
-        ) {
+        // 只认精确 id：卡包本体背景
+        if (id in CARD_PANEL_IDS) {
             AssetLocator.find("super_card", "bg.png")?.let { setBackground(view, it) }
             return
         }
 
-        if (id.contains("pay_card") || id.contains("paycard") || id.contains("pay_container")) {
+        // 支付卡
+        if (id in CARD_PAY_IDS) {
             AssetLocator.find("super_card", "bg_paycard")?.let { setBackground(view, it) }
             return
         }
 
-        if (id.contains("camera_card") || id.contains("cameracard")) {
+        // 相机卡
+        if (id in CARD_CAMERA_IDS) {
             AssetLocator.find("super_card", "bg_camera_card")?.let { setBackground(view, it) }
         }
     }
@@ -659,32 +694,45 @@ object Engine {
      * bottom.png 同时铺底部三块；
      * radius.txt 对两者都生效。
      */
+    /**
+     * 拨号界面。
+     *
+     * 深色模式下最容易出错：dialpad_view 和 dialpad_list 是父子关系，
+     * 两边都设图会叠成两层，另外系统还会给按钮和每个键单独加黑底。
+     * 所以这里只认三处：dialpad_view（键区整块）、dialpad_bottom_layout（底部）、
+     * 单独的数字键（只有存在 key_<字符>.png 时才动）。
+     *
+     * 整块图不加圆角，圆角只给单个键，避免出现上下半圆被裁掉的情况。
+     */
     private fun applyDialpadKey(view: View) {
         val id = ViewKit.idName(view)?.lowercase().orEmpty()
-        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
-        val radPx = level.coerceIn(0, 3) * 8 * view.resources.displayMetrics.density
 
-        if (id == "dialpad_view" || id == "dialpad_list") {
-            AssetLocator.find("dialpad", "keypad.png")?.let { setBackgroundRounded(view, it, radPx) }
+        // 深色模式专用控件一律跳过
+        if (id.contains("night") || id.contains("dark")) return
+
+        if (id == "dialpad_view") {
+            AssetLocator.find("dialpad", "keypad.png")?.let { setBackground(view, it) }
             return
         }
 
         if (id.startsWith("dialpad_bottom") || id == "bottomrl") {
-            AssetLocator.find("dialpad", "bottom.png")?.let { setBackgroundRounded(view, it, radPx) }
+            AssetLocator.find("dialpad", "bottom.png")?.let { setBackground(view, it) }
             return
         }
 
+        // 单个数字键：只有专门配了 key_<字符>.png 才处理
         val group = view as? ViewGroup ?: return
         val key = findKeyLabel(group) ?: return
         if (key.length != 1 || key !in "0123456789*#") return
         if (group.width <= 0 || group.height <= 0) return
         if (group.width > 600 || group.height > 600) return
 
-        val file = AssetLocator.find("dialpad", "key_$key.png")
-            ?: AssetLocator.find("dialpad", "key.png")
-            ?: return
+        val file = AssetLocator.find("dialpad", "key_$key.png") ?: return
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
+
+        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
+        val radPx = level.coerceIn(0, 3) * 8 * group.resources.displayMetrics.density
 
         Guard.protect {
             Originals.save(group, "background", group.background)
@@ -698,8 +746,6 @@ object Engine {
             }
         }
     }
-
-    /** 支持圆角的设背景 */
     private fun setBackgroundRounded(view: View, file: File, radPx: Float) {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
@@ -810,6 +856,7 @@ object Engine {
     }
 
     private fun applyAlpha(view: View) {
+        if (!alphaScopeAllowed()) return
         val resName = ViewKit.idName(view) ?: return
 
         // 1) 精确 alpha_map.txt（0-255）
@@ -822,12 +869,11 @@ object Engine {
             }
         }
 
-        // 2) background/click_alpha.txt（两行：一级 / 二三级，0-100）
-        applyClickAlpha(view)
+        // 2) click_alpha.txt：统一走带作用域限制的那套
+        applyAlphaBeforeDraw(view)
     }
 
     /** click_alpha.txt 带 mtime 缓存，避免每个 View 都读盘 */
-    private var clickAlphaCache: Pair<Long, Pair<Int, Int>?>? = null
 
     /**
      * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
@@ -835,20 +881,28 @@ object Engine {
      * 注意：UI 写进来的是浮点字符串（如 "61.951836"），
      * 所以必须用 toFloatOrNull 再转 Int，用 toIntOrNull 会全部解析失败。
      */
+    private var lastAlphaCheck = 0L
+    private var cachedLevels: Pair<Int, Int>? = null
+
+    /**
+     * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
+     *
+     * 注意一：UI 写进来的是浮点字符串（如 "61.951836"），必须 toFloatOrNull。
+     * 注意二：draw 里会频繁调用，所以 500ms 内直接用缓存，不再碰文件。
+     */
     private fun clickAlphaLevels(): Pair<Int, Int>? {
-        val mtime = ModFiles.mtime("background", "click_alpha.txt")
-        clickAlphaCache?.let { if (it.first == mtime) return it.second }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAlphaCheck < 500) return cachedLevels
+        lastAlphaCheck = now
 
         val lines = ModFiles.readText("background", "click_alpha.txt")
             ?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toList()
-        val value = if (lines != null && lines.size >= 2) {
+        cachedLevels = if (lines != null && lines.size >= 2) {
             val a = lines[0].toFloatOrNull()?.toInt()
             val b = lines[1].toFloatOrNull()?.toInt()
             if (a != null && b != null) a to b else null
         } else null
-
-        clickAlphaCache = mtime to value
-        return value
+        return cachedLevels
     }
 
     /**
@@ -857,20 +911,50 @@ object Engine {
      * 一级界面：设置首页、短信列表、拨号盘、联系人列表
      * 二三级：SubSettings、明细页、会话页
      */
-    private fun applyClickAlpha(view: View) {
-        val levels = clickAlphaLevels() ?: return
+    /** 记录已经设过的 alpha，避免每帧重复写 */
+    private val appliedAlpha = WeakHashMap<View, Float>()
+
+    /** 透明度只对这些包生效，桌面和第三方不得受影响 */
+    private fun alphaScopeAllowed(): Boolean = when (packageName) {
+        "com.android.settings",
+        "com.android.contacts",
+        "com.android.phone",
+        "com.android.mms",
+        "com.bbk.updater",
+        -> true
+        else -> false
+    }
+
+    /**
+     * 绘制前检查透明度。
+     *
+     * 原来只在 View attach 时设一次，所以必须点一下该项才会重新走一遍，
+     * 重进设置又得再点一遍。改成每次绘制前比对，值不一致就写回去，
+     * 这样一次调整全页生效，且系统重置 alpha 后能自动补上。
+     */
+    private fun applyAlphaBeforeDraw(view: View) {
+        if (!alphaScopeAllowed()) return
         if (view.width <= 0 || view.height <= 0) return
-        if (view.background == null) return
+
+        val target = clickAlphaFor(view) ?: return
+        if (appliedAlpha[view] == target) return
+        appliedAlpha[view] = target
+        runCatching { view.alpha = target }
+    }
+
+    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
+    private fun clickAlphaFor(view: View): Float? {
+        val levels = clickAlphaLevels() ?: return null
+        if (view.background == null) return null
 
         val cn = ((view.context as? Activity)?.javaClass?.name ?: "").lowercase()
         val isDeep = cn.contains("subsettings") || cn.contains("detail") ||
-            cn.contains("conversation") || cn.contains("compose") ||
-            cn.contains("chatactivity") || cn.contains("editor")
+            cn.contains("conversation") || cn.contains("compose")
         val pct = if (isDeep) levels.second else levels.first
-        if (pct >= 100) return
-
-        Guard.protect { view.alpha = pct.coerceIn(0, 100) / 100f }
+        if (pct >= 100) return null
+        return pct.coerceIn(0, 100) / 100f
     }
+
 
     // ------------------------------------------------------------ 配置
 
@@ -1044,7 +1128,12 @@ object WindowBg {
                     lc.contains("twelvekey") || lc.contains("dialpad")
                 if (isDialer) "dialer" else "contacts"
             }
-            pkg == "com.android.phone" -> "dialer"
+            // phone 包里既有拨号，也有「双卡与移动网络」这类设置页
+            pkg == "com.android.phone" -> {
+                val isDialer = lc.contains("dialer") || lc.contains("incall") ||
+                    lc.contains("twelvekey")
+                if (isDialer) "dialer" else "more_apps"
+            }
             pkg == "com.android.mms" -> {
                 val isChat = lc.contains("conversation") || lc.contains("compose") ||
                     lc.contains("chat") || lc.contains("messagelist")
@@ -1067,16 +1156,53 @@ object WindowBg {
      * 短信、拨号的 RecyclerView 自己带不透明底色，只改窗口背景会被它盖住。
      * 这里只处理 android.R.id.content 的直接子层，避免影响列表项本身。
      */
+    /**
+     * 清内容层背景，让窗口背景透出来。
+     *
+     * 只对短信 / 拨号 / 联系人做（设置和升级页清了会把卡片一起弄没）。
+     * 递归两层：容器层 + 列表/输入栏层都清掉，
+     * 但跳过列表 item（id 含 item 且不含 list 的），避免把每一行也弄透明。
+     */
     private fun clearContentBackground(activity: Activity) {
+        val pkg = activity.packageName
+        if (pkg != "com.android.mms" && pkg != "com.android.contacts" &&
+            pkg != "com.android.phone"
+        ) return
+
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-        for (i in 0 until content.childCount) {
-            val child = content.getChildAt(i) ?: continue
-            if (child.background == null) continue
-            Guard.protect {
-                Originals.save(child, "content_bg", child.background)
-                child.background = null
+
+        fun clear(v: View, depth: Int) {
+            if (depth > 3) return
+            val id = ViewKit.idName(v)?.lowercase().orEmpty()
+            val isItem = id.contains("item") && !id.contains("list")
+            if (!isItem && v.background != null) {
+                Guard.protect {
+                    Originals.save(v, "content_bg", v.background)
+                    v.background = null
+                }
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) clear(v.getChildAt(i), depth + 1)
             }
         }
+
+        Guard.protect {
+            for (i in 0 until content.childCount) {
+                val child = content.getChildAt(i) ?: continue
+                clear(child, 0)
+            }
+        }
+    }
+
+
+    /** 供 ExtraHooks 的 PhoneWindow 拦截复用：白名单 + 覆盖范围都要过 */
+    fun allowFor(activity: Activity): Boolean {
+        val pkg = activity.packageName
+        if (pkg == "android" || pkg == "com.modify.vivo") return false
+        if (pkg.contains("pay")) return false
+        if (!allowPackage(pkg)) return false
+        if (!rangeAllowed(activity)) return false
+        return true
     }
 
     fun apply(activity: Activity) {

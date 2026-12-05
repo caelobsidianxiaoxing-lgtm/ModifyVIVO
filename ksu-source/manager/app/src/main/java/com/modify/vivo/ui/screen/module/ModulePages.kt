@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -263,6 +264,15 @@ fun BackgroundPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "alpha", 0f)
                 UiPrefs.put(moduleId, "level1", 30f)
                 UiPrefs.put(moduleId, "level2", 30f)
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "src.png")
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                    ModConfigRepo.delete(moduleId, "alpha.txt")
+                    ModConfigRepo.delete(moduleId, "click_alpha.txt")
+                    ModConfigRepo.delete(moduleId, "ranges.txt")
+                    ModConfigRepo.delete(moduleId, "window_alpha.txt")
+                    reloadSource()
+                }
                 status = "已恢复默认"
             },
         )
@@ -287,7 +297,13 @@ fun AccountPageContent(moduleId: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modHeader("账号区")
         modNote("顶部两行文字 · 左边头像（自动裁圆）")
-        modAvatarPreview(avatar)
+        // 头像入口放右侧
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            modAvatarPreview(avatar)
+        }
         modActionRow("选择头像", "选一张图，自动裁成圆形", { picker.launch("image/*") })
         modActionRow("恢复原头像", "删除自定义头像", {
             scope.launch { ModConfigRepo.delete(moduleId, "avatar.png"); reload() }
@@ -684,23 +700,42 @@ fun SystemCardPageContent(moduleId: String) {
     val (cardA, reloadA) = rememberImage(moduleId, "card_a.png")
     val (cardB, reloadB) = rememberImage(moduleId, "card_b.png")
     var spread by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "spread", 0f)) }
+    var cropEnabled by remember { mutableStateOf(UiPrefs.bool(moduleId, "crop", true)) }
     var status by remember { mutableStateOf("") }
 
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, fadePercent = 0, spreadPercent = spread.toInt())) "卡片 A 已选择（已裁切）" else "保存失败"
+            val okA = if (cropEnabled) {
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, spreadPercent = spread.toInt())
+            } else {
+                ModConfigRepo.saveImageAs(moduleId, uri, "card_a.png")
+            }
+            status = if (okA) "卡片 A 已选择" else "保存失败"
             reloadA()
         }
     }
     val pickerB = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            status = if (ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 1860f, spreadPercent = spread.toInt())) "卡片 B 已选择（已裁切）" else "保存失败"
+            val okB = if (cropEnabled) {
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 1860f, spreadPercent = spread.toInt())
+            } else {
+                ModConfigRepo.saveImageAs(moduleId, uri, "card_b.png")
+            }
+            status = if (okB) "卡片 B 已选择" else "保存失败"
             reloadB()
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         modNote("两处都能单独换，应用后重进对应页面查看")
+        modSwitchRow(
+            title = "启用裁剪",
+            summary = "关闭后使用原图，不按卡片比例裁切",
+            checked = cropEnabled,
+        ) {
+            cropEnabled = it
+            UiPrefs.put(moduleId, "crop", it)
+        }
         modHeader("卡片 A · 关于本机顶部图")
         modPreview(cardA, 1242f / 1166f)
         modActionRow("选择图片", "按 1242×1166 居中裁切（贴合关于手机顶部）", { pickerA.launch("image/*") })
@@ -768,6 +803,12 @@ fun FingerprintPageContent(moduleId: String) {
                 radius = 1
                 UiPrefs.put(moduleId, "radius", 1)
                 scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "1") }
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "card_a.png")
+                    ModConfigRepo.delete(moduleId, "card_b.png")
+                    reloadA()
+                    reloadB()
+                }
                 status = "已恢复默认"
             },
         )
@@ -802,6 +843,7 @@ fun DialpadPageContent(moduleId: String) {
         modNote("选一张图，自动按 1440×1170 裁切，上半给键区、下半给底部，两块自然衔接")
 
         modHeader("整块底图")
+        modPreview(rememberImage(moduleId, "bg.png").first, 1440f / 1170f)
         modPreview(keypad, 0.9f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "自动裁成键区 + 底部两块", { pickerAll.launch("image/*") })
 
@@ -832,7 +874,12 @@ fun DialpadPageContent(moduleId: String) {
                 status = "已应用，电话会自动重启"
             },
             onReset = {
-                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "0") }
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "radius.txt", "0")
+                    ModConfigRepo.delete(moduleId, "keypad.png")
+                    ModConfigRepo.delete(moduleId, "bottom.png")
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                }
                 status = "圆角已重置"
             },
         )
@@ -983,6 +1030,11 @@ fun GameSidebarPageContent(moduleId: String) {
 @Composable
 private fun ComingSoonPage(title: String, subtitle: String) {
     val scheme = MaterialTheme.colorScheme
+    // 配色反转：深色主题用白色，浅色主题用黑色，避免出现紫色
+    val isDark = scheme.background.luminance() < 0.5f
+    val accent = if (isDark) androidx.compose.ui.graphics.Color.White
+        else androidx.compose.ui.graphics.Color.Black
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -993,7 +1045,7 @@ private fun ComingSoonPage(title: String, subtitle: String) {
         androidx.compose.material3.Icon(
             imageVector = Icons.Filled.AutoAwesome,
             contentDescription = null,
-            tint = scheme.primary,
+            tint = accent,
             modifier = Modifier.size(92.dp).alpha(0.92f),
         )
         Text(
@@ -1012,10 +1064,8 @@ private fun ComingSoonPage(title: String, subtitle: String) {
             text = "待开发",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = scheme.primary,
-            modifier = Modifier
-                .padding(top = 10.dp)
-                .alpha(0.85f),
+            color = accent.copy(alpha = 0.72f),
+            modifier = Modifier.padding(top = 10.dp),
         )
     }
 }

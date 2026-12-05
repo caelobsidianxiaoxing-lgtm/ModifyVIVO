@@ -257,6 +257,14 @@ fun modApplyBar(
     onReset: () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // 恢复默认同样要重启目标应用，否则页面不会刷新
+    val doReset: () -> Unit = {
+        onReset()
+        scope.launch {
+            com.modify.vivo.mod.config.ModConfigRepo.restartApps(*restartPackages.toTypedArray())
+        }
+        Unit
+    }
     val doApply: () -> Unit = {
         onApply()
         scope.launch {
@@ -267,12 +275,12 @@ fun modApplyBar(
     if (LocalUiMode.current == UiMode.Miuix) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MiuixTextButton(text = applyText, onClick = doApply, modifier = Modifier.fillMaxWidth().height(48.dp))
-            MiuixTextButton(text = resetText, onClick = onReset, modifier = Modifier.fillMaxWidth().height(48.dp))
+            MiuixTextButton(text = resetText, onClick = doReset, modifier = Modifier.fillMaxWidth().height(48.dp))
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = doApply, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(applyText) }
-            TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(resetText) }
+            TextButton(onClick = doReset, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(resetText) }
         }
     }
 }
