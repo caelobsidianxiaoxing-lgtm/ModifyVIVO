@@ -185,20 +185,6 @@ object Engine {
             )
         }
         // 全部装完才置位，中途失败可重试
-
-        // 5) 绘制前补透明度：解决“必须点一下才生效 / 重进要再点一遍”
-        val drawCallback = object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: XC_MethodHook.MethodHookParam) {
-                val v = param.thisObject as? View ?: return
-                Guard.protect { applyAlphaBeforeDraw(v) }
-            }
-        }
-        Guard.protect {
-            XposedHelpers.findAndHookMethod(
-                View::class.java, "draw",
-                android.graphics.Canvas::class.java, drawCallback,
-            )
-        }
         monitorsInstalled = true
     }
 
@@ -464,7 +450,7 @@ object Engine {
                 applyAlpha(view)
             }
             else -> {
-                if (view.id != View.NO_ID) applyAlpha(view)
+                applyAlpha(view)
             }
         }
         Probe.logView(view)
@@ -857,23 +843,32 @@ object Engine {
 
     private fun applyAlpha(view: View) {
         if (!alphaScopeAllowed()) return
-        val resName = ViewKit.idName(view) ?: return
 
-        // 1) 精确 alpha_map.txt（0-255）
-        val module = candidates(alphaHandlers, resName).firstOrNull()
-        if (module != null) {
-            val v = alphaMap(module)[resName]?.toIntOrNull()
-            if (v != null) {
-                Guard.protect { view.alpha = v.coerceIn(0, 255) / 255f }
-                return
+        // 有 id 的先查精确 alpha_map.txt；没有 id 的直接走 click_alpha
+        val resName = ViewKit.idName(view)
+        if (resName != null) {
+            val module = candidates(alphaHandlers, resName).firstOrNull()
+            if (module != null) {
+                val v = alphaMap(module)[resName]?.toIntOrNull()
+                if (v != null) {
+                    Guard.protect { view.alpha = v.coerceIn(0, 255) / 255f }
+                    return
+                }
             }
         }
 
-        // 2) click_alpha.txt：统一走带作用域限制的那套
-        applyAlphaBeforeDraw(view)
+        // click_alpha.txt：一级 / 二三级
+        applyClickAlphaNow(view)
     }
 
-    /** click_alpha.txt 带 mtime 缓存，避免每个 View 都读盘 */
+    /** 立即应用一次 click_alpha（不依赖绘制回调，避免残影） */
+    private fun applyClickAlphaNow(view: View) {
+        val target = clickAlphaFor(view) ?: return
+        if (appliedAlpha[view] == target) return
+        appliedAlpha[view] = target
+        Guard.protect { view.alpha = target }
+    }
+
 
     /**
      * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
@@ -885,11 +880,6 @@ object Engine {
     private var cachedLevels: Pair<Int, Int>? = null
 
     /**
-     * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
-     *
-     * 注意一：UI 写进来的是浮点字符串（如 "61.951836"），必须 toFloatOrNull。
-     * 注意二：draw 里会频繁调用，所以 500ms 内直接用缓存，不再碰文件。
-     */
     private fun clickAlphaLevels(): Pair<Int, Int>? {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastAlphaCheck < 500) return cachedLevels
@@ -925,27 +915,15 @@ object Engine {
         else -> false
     }
 
-    /**
-     * 绘制前检查透明度。
-     *
-     * 原来只在 View attach 时设一次，所以必须点一下该项才会重新走一遍，
-     * 重进设置又得再点一遍。改成每次绘制前比对，值不一致就写回去，
-     * 这样一次调整全页生效，且系统重置 alpha 后能自动补上。
-     */
-    private fun applyAlphaBeforeDraw(view: View) {
-        if (!alphaScopeAllowed()) return
-        if (view.width <= 0 || view.height <= 0) return
 
-        val target = clickAlphaFor(view) ?: return
-        if (appliedAlpha[view] == target) return
-        appliedAlpha[view] = target
-        runCatching { view.alpha = target }
-    }
-
+    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
     /** 计算某个 View 该用哪个透明度值；null 表示不动 */
     private fun clickAlphaFor(view: View): Float? {
         val levels = clickAlphaLevels() ?: return null
-        if (view.background == null) return null
+
+        // 有 background 或 foreground 才算“可点击的卡片/条”，
+        // 只看 background 会漏掉用 ripple 前景的那些行。
+        if (view.background == null && view.foreground == null) return null
 
         val cn = ((view.context as? Activity)?.javaClass?.name ?: "").lowercase()
         val isDeep = cn.contains("subsettings") || cn.contains("detail") ||
@@ -1060,9 +1038,25 @@ object AssetLocator {
 
 /** 窗口背景：带排除规则，避免污染支付/指纹等系统窗口 */
 object WindowBg {
-    private val excludedClasses = listOf(
-        "finger", "biometric", "keyguard", "auth", "confirmdevice", "verify",
+    /**
+     * 锁屏相关界面：一律不碰。
+     *
+     * 之前把 keyguard 放进了「生物识别」判定里，导致锁屏被当成指纹窗口，
+     * 整个锁屏（含面部/指纹区域的底部）都被换成了指纹那一张图。
+     */
+    private val KEYGUARD_CLASSES = listOf(
+        "keyguard", "lockscreen", "bouncer", "notificationpanelfragment",
     )
+
+    /** 真正的生物识别窗口才换指纹背景 */
+    private val BIOMETRIC_CLASSES = listOf(
+        "finger", "biometric", "confirmdevice", "verify", "udfps",
+    )
+
+    private fun isKeyguard(cn: String): Boolean = KEYGUARD_CLASSES.any { cn.contains(it) }
+
+    private fun isBiometricWindow(cn: String): Boolean =
+        BIOMETRIC_CLASSES.any { cn.contains(it) }
 
     /** background/allow.txt 白名单；文件不存在则全部允许 */
     private fun allowPackage(pkg: String): Boolean {
@@ -1085,6 +1079,7 @@ object WindowBg {
 
     /** 按模块目录找素材并生成 Drawable：bg.png → light.png → dark.png */
     fun buildDrawable(context: android.content.Context, module: String): android.graphics.drawable.Drawable? {
+        val module = moduleFor(pkg, isBiometric)
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
             ?: ModFiles.find(module, "dark.png")
@@ -1163,6 +1158,14 @@ object WindowBg {
      * 递归两层：容器层 + 列表/输入栏层都清掉，
      * 但跳过列表 item（id 含 item 且不含 list 的），避免把每一行也弄透明。
      */
+    /**
+     * 清内容层背景，让窗口背景透出来。
+     *
+     * 只对短信 / 拨号 / 联系人做，而且只清两层：
+     *   第一层：页面根容器
+     *   第二层：RecyclerView / ListView / 输入栏这类大块容器
+     * 列表项（id 含 item）一律跳过，避免把每一行也弄透明。
+     */
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
         if (pkg != "com.android.mms" && pkg != "com.android.contacts" &&
@@ -1171,35 +1174,42 @@ object WindowBg {
 
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
 
-        fun clear(v: View, depth: Int) {
-            if (depth > 3) return
+        fun clearOne(v: View) {
             val id = ViewKit.idName(v)?.lowercase().orEmpty()
-            val isItem = id.contains("item") && !id.contains("list")
-            if (!isItem && v.background != null) {
-                Guard.protect {
-                    Originals.save(v, "content_bg", v.background)
-                    v.background = null
-                }
-            }
-            if (v is ViewGroup) {
-                for (i in 0 until v.childCount) clear(v.getChildAt(i), depth + 1)
+            if (id.contains("item")) return
+            if (v.background == null) return
+            Guard.protect {
+                Originals.save(v, "content_bg", v.background)
+                v.background = null
             }
         }
 
         Guard.protect {
             for (i in 0 until content.childCount) {
-                val child = content.getChildAt(i) ?: continue
-                clear(child, 0)
+                val root = content.getChildAt(i) ?: continue
+                clearOne(root)
+                if (root is ViewGroup) {
+                    for (j in 0 until root.childCount) {
+                        val child = root.getChildAt(j) ?: continue
+                        clearOne(child)
+                    }
+                }
             }
         }
     }
 
 
+
     /** 供 ExtraHooks 的 PhoneWindow 拦截复用：白名单 + 覆盖范围都要过 */
+    /** 供 ExtraHooks 的 PhoneWindow 拦截复用：锁屏 / 白名单 / 覆盖范围都要过 */
     fun allowFor(activity: Activity): Boolean {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return false
         if (pkg.contains("pay")) return false
+
+        // 锁屏一律不碰，否则面部/指纹那一块也会被换掉
+        if (isKeyguard(activity.javaClass.name.lowercase())) return false
+
         if (!allowPackage(pkg)) return false
         if (!rangeAllowed(activity)) return false
         return true
@@ -1211,10 +1221,15 @@ object WindowBg {
         if (pkg.contains("pay")) return
 
         val cn = activity.javaClass.name.lowercase()
-        val isBiometric = excludedClasses.any { cn.contains(it) }
+
+        // 锁屏、钥匙保护、通知面板一律不碰
+        if (isKeyguard(cn)) return
+
+        val isBiometric = isBiometricWindow(cn)
 
         // systemui 只放行生物识别窗口；桌面本体不套背景，但上滑面板 upslide 不是桌面
         if (pkg == "com.android.systemui" && !isBiometric) return
+
         // 桌面本体不套背景，但右下角划出的卡包面板要放行
         val isLauncherPanel = pkg.contains("launcher") && (
             cn.contains("panel") || cn.contains("card") || cn.contains("upslide") ||
@@ -1226,15 +1241,7 @@ object WindowBg {
         if (!allowPackage(pkg)) return
         if (!rangeAllowed(activity)) return
 
-        val pkgName = activity.packageName
-        val module = when {
-            isBiometric -> "fingerprint"
-            pkgName.contains("fingerprint") -> "fingerprint"
-            pkgName == "com.vivo.upslide" || pkgName == "com.vivo.card" || pkgName == "com.vivo.cardstore" -> "super_card"
-            pkgName == "com.android.phone" || pkgName.contains("dialer") -> "dialpad"
-            pkgName.contains("game") -> "game_sidebar"
-            else -> "background"
-        }
+        val module = moduleFor(pkg, isBiometric)
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
             ?: ModFiles.find(module, "dark.png")
@@ -1255,8 +1262,8 @@ object WindowBg {
             activity.window.decorView.post {
                 Guard.protect {
                     activity.window.setBackgroundDrawable(drawable)
-            clearContentBackground(activity)
                     activity.window.decorView.setBackground(drawable)
+                    clearContentBackground(activity)
                 }
             }
         }

@@ -35,7 +35,6 @@ object ExtraHooks {
     )
 
     /** 背景素材回退顺序 */
-    private val BG_FALLBACKS = listOf("bg.png", "light.png", "dark.png")
 
     @Volatile
     private var installed = false
@@ -94,12 +93,24 @@ object ExtraHooks {
     }
 
     /** 卡片控件 id → 素材名：卡片 A / 卡片 B */
-    private fun cardAlias(id: String): String? = when {
-        id.contains("vv_origin_ocean_card_view") -> "card_a"
-        id.contains("wallpaper_layout_parent") -> "card_b"
-        id.contains("origin_ocean") || id.contains("origin_card") -> "card_a"
-        id.contains("wallpaper_layout") -> "card_b"
-        else -> null
+    /** 控件 id → 素材名 */
+    private fun cardAlias(id: String): String? {
+        val l = id.lowercase()
+        return when {
+            // 卡片 A / B
+            l.contains("vv_origin_ocean_card_view") -> "card_a"
+            l.contains("wallpaper_layout_parent") -> "card_b"
+            l.contains("origin_ocean") || l.contains("origin_card") -> "card_a"
+            l.contains("wallpaper_layout") -> "card_b"
+            // 卡包面板 → bg.png
+            l.contains("cardbgview") || l.contains("cardpanel") ||
+                l.contains("cardpagecontainer") || l.contains("backgroundview") ||
+                l.contains("img_bg") || l.contains("backimage") -> "bg"
+            // 支付卡 / 相机卡
+            l.contains("pay_card") || l.contains("pay_container") -> "bg_paycard"
+            l.contains("camera_card") -> "bg_camera_card"
+            else -> null
+        }
     }
 
     private fun replaceBackgroundByViewId(view: View) {
@@ -283,6 +294,7 @@ object ExtraHooks {
      * 2. 去掉末尾编号的通用名（bg_paycard00 → bg_paycard）
      * 3. bg.png / light.png / dark.png
      */
+    /** 背景素材：精确名 → 去掉末尾编号的通用名（bg_paycard00 → bg_paycard） */
     private fun findBgAsset(module: String, key: String): java.io.File? {
         AssetLocator.find(module, key)?.let { return it }
 
@@ -290,10 +302,7 @@ object ExtraHooks {
         if (base.isNotEmpty() && base != key) {
             AssetLocator.find(module, base)?.let { return it }
         }
-
-        for (fb in BG_FALLBACKS) {
-            AssetLocator.find(module, fb)?.let { return it }
-        }
+        // 不再回退到 bg.png：那会把按钮/小图标也换成整窗背景
         return null
     }
 
@@ -310,16 +319,32 @@ object ExtraHooks {
      * SystemUI 与 plugin 共用进程，LSPosed 会回调两次，
      * 只看 packageName 会漏匹配。
      */
+    /**
+     * 找出某个控件 id 属于哪个模块。
+     *
+     * 必须用**精确匹配**：之前用 key.contains(it)，只要 id 里带 "card"
+     * 就命中 SuperCardModule，于是按钮、分割线、图标全被换成了卡包底图。
+     * 现在只允许两种命中：id 完全相同，或者去掉末尾编号后相同
+     * （bg_paycard00 → bg_paycard）。
+     */
     private fun matchedModule(key: String): String? {
         val pkg = Engine.packageName
         val proc = Engine.processName
+        val lower = key.lowercase()
+        val base = lower.replace(Regex("[-_]?[0-9]+$"), "")
+
         return ModuleRegistry.modules.firstOrNull { module ->
             val scopes = module.scopes
             val inScope = "*" in scopes ||
                 pkg in scopes ||
                 proc in scopes ||
                 scopes.any { pkg.startsWith("$it:") }
-            inScope && module.iconIds.any { key.contains(it, ignoreCase = true) }
+            if (!inScope) return@firstOrNull false
+
+            module.iconIds.any { declared ->
+                val lid = declared.lowercase()
+                lower == lid || base == lid
+            }
         }?.id
     }
 }

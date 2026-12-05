@@ -279,6 +279,7 @@ fun BackgroundPageContent(moduleId: String) {
         if (status.isNotEmpty()) modNote(status)
     }
 }
+// ---------------------------------------------------------------- 账号区文字与头像
 @Composable
 fun AccountPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
@@ -762,6 +763,12 @@ fun SystemCardPageContent(moduleId: String) {
             restartPackages = listOf("com.android.settings", "com.bbk.updater"),
             onApply = { status = "已应用，目标应用会自动重启" },
             onReset = {
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "card_a.png")
+                    ModConfigRepo.delete(moduleId, "card_b.png")
+                }
+                reloadA()
+                reloadB()
                 status = "已恢复默认"
             },
         )
@@ -802,7 +809,11 @@ fun FingerprintPageContent(moduleId: String) {
             onReset = {
                 radius = 1
                 UiPrefs.put(moduleId, "radius", 1)
-                scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "1") }
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "radius.txt", "1")
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                }
+                reload()
                 status = "已恢复默认"
             },
         )
@@ -995,11 +1006,24 @@ fun ClickAlphaPageContent(moduleId: String) {
         )
         modApplyBar(
             applyText = "完成",
-            onApply = { status = "已保存（UI 预览阶段，未注入）" },
+            restartPackages = listOf("com.android.settings", "com.android.mms",
+                "com.android.contacts", "com.android.phone"),
+            onApply = {
+                scope.launch {
+                    ModConfigRepo.write(
+                        "background", "click_alpha.txt",
+                        "${level1.toInt()}\n${level2.toInt()}",
+                    )
+                }
+                status = "已保存，目标应用会自动重启"
+            },
             onReset = {
                 level1 = 30f; level2 = 30f
                 UiPrefs.put(moduleId, "level1", 30f)
                 UiPrefs.put(moduleId, "level2", 30f)
+                scope.launch {
+                    ModConfigRepo.write("background", "click_alpha.txt", "30\n30")
+                }
                 status = "已恢复默认"
             },
         )
