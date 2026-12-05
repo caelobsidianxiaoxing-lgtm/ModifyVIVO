@@ -879,7 +879,6 @@ object Engine {
     private var lastAlphaCheck = 0L
     private var cachedLevels: Pair<Int, Int>? = null
 
-    /**
     private fun clickAlphaLevels(): Pair<Int, Int>? {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastAlphaCheck < 500) return cachedLevels
