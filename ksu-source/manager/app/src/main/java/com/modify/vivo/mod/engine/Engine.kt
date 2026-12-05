@@ -1287,6 +1287,7 @@ object WindowBg {
         if (isKeyguard(cn)) return
 
         val isBiometric = isBiometricWindow(cn)
+        val module = moduleFor(pkg, isBiometric)
 
         // systemui 只放行生物识别窗口；桌面本体不套背景，但上滑面板 upslide 不是桌面
         if (pkg == "com.android.systemui" && !isBiometric) return
