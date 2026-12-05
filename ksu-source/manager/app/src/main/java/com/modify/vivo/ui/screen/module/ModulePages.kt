@@ -803,12 +803,6 @@ fun FingerprintPageContent(moduleId: String) {
                 radius = 1
                 UiPrefs.put(moduleId, "radius", 1)
                 scope.launch { ModConfigRepo.write(moduleId, "radius.txt", "1") }
-                scope.launch {
-                    ModConfigRepo.delete(moduleId, "card_a.png")
-                    ModConfigRepo.delete(moduleId, "card_b.png")
-                    reloadA()
-                    reloadB()
-                }
                 status = "已恢复默认"
             },
         )
