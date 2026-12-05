@@ -976,6 +976,7 @@ fun SuperCardPageContent(moduleId: String) {
 
 @Composable
 fun ClickAlphaPageContent(moduleId: String) {
+    val scope = rememberCoroutineScope()
     var level1 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level1", 30f)) }
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
     var status by remember { mutableStateOf("") }

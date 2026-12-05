@@ -1078,7 +1078,6 @@ object WindowBg {
 
     /** 按模块目录找素材并生成 Drawable：bg.png → light.png → dark.png */
     fun buildDrawable(context: android.content.Context, module: String): android.graphics.drawable.Drawable? {
-        val module = moduleFor(pkg, isBiometric)
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
             ?: ModFiles.find(module, "dark.png")
