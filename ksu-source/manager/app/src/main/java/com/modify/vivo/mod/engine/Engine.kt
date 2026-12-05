@@ -58,40 +58,50 @@ object Engine {
 
         // 1) Activity 生命周期：窗口背景 + 全量扫描
         //
-        // 必须挂 performCreate / performResume，不能只挂 onCreate / onResume。
-        // vivo 的 Settings$XxxActivity 重写了 onResume 且不调 super，
-        // 只挂 onResume 的话二级界面完全收不到回调，背景自然出不来。
+        // 两个真机坑：
+        //  a) vivo 的 Settings$XxxActivity 重写了 onResume 且不调 super，
+        //     只挂 onResume 的话二级界面完全收不到回调；
+        //  b) Android 16/17 上 Activity.performResume() 的签名变了
+        //     （实测 findAndHookMethod("performResume") 报 NoSuchMethodError），
+        //     用固定签名挂会直接挂空。
+        //
+        // 所以这里改用 XposedBridge.hookAllMethods：按方法名把所有重载都挂上，
+        // 找不到也不抛异常，任何版本都能挂到能挂的那几条。
         val activityCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                 val activity = param.thisObject as? Activity ?: return
-                Guard.protect {
-                    if (windowBgEnabled) WindowBg.apply(activity)
-                    val root = activity.window?.decorView ?: return@protect
-                    ViewKit.walk(root).forEach { onView(it) }
-                    Probe.logActivity(activity)
-                }
+                Guard.protect { onActivityReady(activity) }
             }
         }
-        Guard.protect {
-            XposedHelpers.findAndHookMethod(Activity::class.java, "performCreate", Bundle::class.java, activityCallback)
-        }
-        Guard.protect {
-            XposedHelpers.findAndHookMethod(Activity::class.java, "performResume", activityCallback)
-        }
-        // 兜底：窗口拿到焦点时再补一次，覆盖 performResume 之后才 inflate 的页面
-        Guard.protect {
-            XposedHelpers.findAndHookMethod(Activity::class.java, "onWindowFocusChanged", Boolean::class.javaPrimitiveType, activityCallback)
+        listOf(
+            "performCreate",
+            "performResume",
+            "performStart",
+            "onResume",
+            "onWindowFocusChanged",
+        ).forEach { name ->
+            Guard.protect {
+                de.robv.android.xposed.XposedBridge.hookAllMethods(
+                    Activity::class.java, name, activityCallback,
+                )
+            }
         }
 
         // 2) View attach：新出现的控件
         val attachCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                 val view = param.thisObject as? View ?: return
-                Guard.protect { onView(view) }
+                Guard.protect {
+                    // 窗口根节点（decorView）挂载：立刻套窗口背景。
+                    // 不依赖 Activity 生命周期，任何 ROM、任何窗口都走这条路。
+                    if (view.parent == null && view is ViewGroup && windowBgEnabled) {
+                        AlphaKit.activityOf(view.context)?.let { act -> WindowBg.apply(act) }
+                    }
+                    onView(view)
+                }
             }
         }
         Guard.protect { XposedHelpers.findAndHookMethod(View::class.java, "onAttachedToWindow", attachCallback) }
-
         // 3) TextView.setText / setHint（before 改写参数）
         val textCallback = object : XC_MethodHook() {
             // 我们自己改文本时不要再进一次，避免来回套
@@ -349,7 +359,13 @@ object Engine {
                 if (param.result == true) param.result = false
             }
         }
-        Guard.protect { XposedHelpers.findAndHookMethod(android.view.Window::class.java, "isSecure", isSecureCallback) }
+        // Window.isSecure 在 Android 16/17 上签名变了，用固定签名挂会抛
+        // NoSuchMethodError（真机日志可见），改用 hookAllMethods 按名字挂全部重载。
+        Guard.protect {
+            de.robv.android.xposed.XposedBridge.hookAllMethods(
+                android.view.Window::class.java, "isSecure", isSecureCallback,
+            )
+        }
         ModLog.i("noshot: app hooks installed")
     }
 
@@ -415,8 +431,33 @@ object Engine {
     /** 游戏侧边栏 */
     private fun isGamePkg(): Boolean = packageName.contains("game")
 
+    /** 同一个 Activity 的重复回调节流（performCreate/performResume/onResume 会连来好几条） */
+    private val lastActivityPass = java.util.WeakHashMap<Activity, Long>()
+
+    /**
+     * 一个 Activity 就绪：套窗口背景 + 全量扫一遍控件。
+     *
+     * 扫描只在页面生命周期触发，不放在绘制/滚动回调里，
+     * 否则主线程会被文件 IO 拖住，看着就是掉帧和残影。
+     */
+    private fun onActivityReady(activity: Activity) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = lastActivityPass[activity] ?: 0L
+        if (now - last < 150L) return
+        lastActivityPass[activity] = now
+
+        if (windowBgEnabled) WindowBg.apply(activity)
+
+        val root = activity.window?.decorView ?: return
+        ViewKit.walk(root).forEach { onView(it) }
+        Probe.logActivity(activity)
+    }
+
     private fun onView(view: View) {
         RedDotHooks.onView(view)
+
+        // 短信：底部输入栏、加号、功能面板——一挂上来就清背景（晚 inflate 的也能接住）
+        if (packageName == "com.android.mms") Guard.protect { WindowBg.clearSmsBottomFor(view) }
 
         if (isDialpadPkg()) Guard.protect { applyDialpadKey(view) }
         if (isCardPkg()) Guard.protect { applyCardPanel(view) }
@@ -450,6 +491,7 @@ object Engine {
                 applyAlpha(view)
             }
             else -> {
+                // 容器：点击框透明度（只调背景 Drawable，不动 view.alpha）
                 applyAlpha(view)
             }
         }
@@ -696,11 +738,14 @@ object Engine {
         // 深色模式专用控件一律跳过
         if (id.contains("night") || id.contains("dark")) return
 
-        if (id == "dialpad_view") {
+        // 键区整块底图：真机 id 是 dialpad_view；
+        // 个别 ROM 只有内层 GridView（dialpad_list），所以两者都认，但只铺一层。
+        if (id == "dialpad_view" || (id == "dialpad_list" && !hasAncestorId(view, "dialpad_view"))) {
             AssetLocator.find("dialpad", "keypad.png")?.let { setBackground(view, it) }
             return
         }
 
+        // 底部条：dialpad_bottom_layout / BottomRl / dialpad_bottom_space 三个平级节点
         if (id.startsWith("dialpad_bottom") || id == "bottomrl") {
             AssetLocator.find("dialpad", "bottom.png")?.let { setBackground(view, it) }
             return
@@ -726,15 +771,27 @@ object Engine {
                 val rd = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
                     .create(group.resources, bitmap)
                 rd.cornerRadius = radPx
-                ExtraHooks.withoutHook {
-                    group.background = rd
-                }
+                ExtraHooks.withoutHook { group.background = rd }
             } else {
                 ExtraHooks.withoutHook {
                     group.background = BitmapDrawable(group.resources, bitmap)
                 }
             }
+            // 手贴的位图不能再被点击框透明度压一次
+            AlphaKit.markOurs(group)
         }
+    }
+
+    /** 往上找有没有指定的祖先 id（拨号盘父子两层只铺一层图） */
+    private fun hasAncestorId(view: View, target: String): Boolean {
+        var cur: View? = view.parent as? View
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (ViewKit.idName(cur)?.lowercase() == target) return true
+            cur = cur.parent as? View
+            depth++
+        }
+        return false
     }
     private fun setBackgroundRounded(view: View, file: File, radPx: Float) {
         val bitmap = ModImages.load(file) ?: return
@@ -764,13 +821,23 @@ object Engine {
     }
 
     /** 统一的设背景入口，带原值保存 */
+    /**
+     * 统一的「我们自己的素材」设背景入口。
+     *
+     * 一定要 AlphaKit.markOurs(view)：
+     * 这些是我们贴上去的 BitmapDrawable，如果被点击框透明度再压一次，
+     * 就会变成半透明发虚——拨号键区、底部条、卡包面板被「洗白」就是这么来的。
+     */
     private fun setBackground(view: View, file: File) {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         ExtraHooks.withoutHook {
             Guard.protect {
                 Originals.save(view, "background", view.background)
-                view.background = BitmapDrawable(view.resources, bitmap)
+                val d = BitmapDrawable(view.resources, bitmap)
+                d.setGravity(android.view.Gravity.FILL)
+                view.background = d
+                AlphaKit.markOurs(view)
             }
         }
     }
@@ -845,118 +912,39 @@ object Engine {
         }
     }
 
+    /**
+     * 透明度：统一交给 AlphaKit。
+     *
+     * 这里只做两件事：
+     *  1. 刷新分级配置（带节流，不每帧读文件）；
+     *  2. 让 AlphaKit 给背景 Drawable 包一层 saveLayer。
+     *
+     * 不再用 view.alpha（父子层层相乘 → 整页发白、文字被压淡），
+     * 也不再直接改 drawable.alpha（vivo 自家 Drawable 不认）。
+     */
     private fun applyAlpha(view: View) {
         if (!alphaScopeAllowed()) return
+        AlphaKit.refresh()
 
-        // 有 id 的先查精确 alpha_map.txt；没有 id 的直接走 click_alpha
+        // alpha_map.txt：给指定资源名固定透明度（0-255），优先于分级
         val resName = ViewKit.idName(view)
         if (resName != null) {
             val module = candidates(alphaHandlers, resName).firstOrNull()
             if (module != null) {
-                val v = alphaMap(module)[resName]?.toIntOrNull()
+                val v = alphaMap(module)[resName]?.toFloatOrNull()?.toInt()
                 if (v != null) {
-                    Guard.protect { view.alpha = v.coerceIn(0, 255) / 255f }
+                    AlphaKit.apply(view, fixedPct = v.coerceIn(0, 255) * 100 / 255)
                     return
                 }
             }
         }
 
-        // click_alpha.txt：一级 / 二三级
-        applyClickAlphaNow(view)
+        AlphaKit.apply(view)
     }
-
-    /** 立即应用一次 click_alpha（不依赖绘制回调，避免残影） */
-    /**
-     * 应用点击框透明度。
-     *
-     * 关键：只调**背景 Drawable 的 alpha**，不要动 view.alpha。
-     * 之前用 view.alpha，父容器和子控件层层相乘，
-     * 结果整页发白、文字看不清，滑动时还会因为重绘不同步出现残影。
-     */
-    private fun applyClickAlphaNow(view: View) {
-        val target = clickAlphaFor(view) ?: return
-        if (appliedAlpha[view] == target) return
-        appliedAlpha[view] = target
-
-        val a = (target.coerceIn(0f, 1f) * 255).toInt()
-        Guard.protect {
-            view.background?.mutate()?.alpha = a
-            view.foreground?.mutate()?.alpha = a
-        }
-    }
-
-
-    /**
-     * 读取 click_alpha.txt：两行，一级 / 二三级，0-100。
-     *
-     * 注意：UI 写进来的是浮点字符串（如 "61.951836"），
-     * 所以必须用 toFloatOrNull 再转 Int，用 toIntOrNull 会全部解析失败。
-     */
-    private var lastAlphaCheck = 0L
-    private var cachedLevels: Pair<Int, Int>? = null
-
-    private fun clickAlphaLevels(): Pair<Int, Int>? {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastAlphaCheck < 500) return cachedLevels
-        lastAlphaCheck = now
-
-        val lines = ModFiles.readText("background", "click_alpha.txt")
-            ?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toList()
-        cachedLevels = if (lines != null && lines.size >= 2) {
-            val a = lines[0].toFloatOrNull()?.toInt()
-            val b = lines[1].toFloatOrNull()?.toInt()
-            if (a != null && b != null) a to b else null
-        } else null
-        return cachedLevels
-    }
-
-    /**
-     * 点击框透明度。
-     *
-     * 一级界面：设置首页、短信列表、拨号盘、联系人列表
-     * 二三级：SubSettings、明细页、会话页
-     */
-    /** 记录已经设过的 alpha，避免每帧重复写 */
-    private val appliedAlpha = WeakHashMap<View, Float>()
 
     /** 透明度只对这些包生效，桌面和第三方不得受影响 */
-    private fun alphaScopeAllowed(): Boolean = when (packageName) {
-        "com.android.settings",
-        "com.android.contacts",
-        "com.android.phone",
-        "com.android.mms",
-        "com.bbk.updater",
-        -> true
-        else -> false
-    }
-
-
-    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
-    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
-    /** 计算某个 View 该用哪个透明度值；null 表示不动 */
-    private fun clickAlphaFor(view: View): Float? {
-        val levels = clickAlphaLevels() ?: return null
-
-        // 只处理容器类（分组卡片是 ViewGroup），
-        // 不对 TextView / ImageView 动手，否则文字和图标会被一起压淡。
-        if (view !is ViewGroup) return null
-
-        // 有 background 或 foreground 才算“可点击的卡片”
-        if (view.background == null && view.foreground == null) return null
-
-        // 太小的不处理，避免按钮、小图标被误伤
-        val dm = view.resources.displayMetrics
-        if (view.width < dm.widthPixels * 0.5f) return null
-        if (view.height < dm.density * 40) return null
-
-        val cn = ((view.context as? Activity)?.javaClass?.name ?: "").lowercase()
-        val isDeep = cn.contains("subsettings") || cn.contains("detail") ||
-            cn.contains("conversation") || cn.contains("compose")
-        val pct = if (isDeep) levels.second else levels.first
-        if (pct >= 100) return null
-        return pct.coerceIn(0, 100) / 100f
-    }
-
+    /** 透明度只对这些包生效（判断逻辑统一放在 AlphaKit 里） */
+    private fun alphaScopeAllowed(): Boolean = AlphaKit.scopeAllowed()
 
     // ------------------------------------------------------------ 配置
 
@@ -998,15 +986,19 @@ object Guard {
 }
 
 /** 原值保存：关闭开关时可回滚 */
+/**
+ * 原值记录：控件 / 窗口都能当 key。
+ * 进程内有效（WeakHashMap），进程重启即丢——还原主要靠删配置 + 属性写回。
+ */
 object Originals {
-    private val store = WeakHashMap<View, MutableMap<String, Any?>>()
+    private val store = WeakHashMap<Any, MutableMap<String, Any?>>()
 
-    fun save(view: View, key: String, value: Any?) {
-        val map = store.getOrPut(view) { mutableMapOf() }
+    fun save(host: Any, key: String, value: Any?) {
+        val map = store.getOrPut(host) { mutableMapOf() }
         if (!map.containsKey(key)) map[key] = value
     }
 
-    fun get(view: View, key: String): Any? = store[view]?.get(key)
+    fun get(host: Any, key: String): Any? = store[host]?.get(key)
 }
 
 /** 控件定位：一切以资源名/类名为主，文本只做辅助 */
@@ -1079,7 +1071,7 @@ object WindowBg {
 
     private fun isKeyguard(cn: String): Boolean = KEYGUARD_CLASSES.any { cn.contains(it) }
 
-    private fun isBiometricWindow(cn: String): Boolean =
+    fun isBiometricWindow(cn: String): Boolean =
         BIOMETRIC_CLASSES.any { cn.contains(it) }
 
     /** background/allow.txt 白名单；文件不存在则全部允许 */
@@ -1190,59 +1182,139 @@ object WindowBg {
      * 列表项（id 含 item）一律跳过，避免把每一行也弄透明。
      */
     /**
-     * 短信会话页：只让底部输入栏透明，聊天区保持原样。
+     * 短信会话页底部：输入栏、左下角加号、展开的功能面板、导航键留白，全部清成透明。
      *
-     * 实测 id（Mms.apk）：
-     *   composeMessageLinearLayout  会话页根布局（不能动，否则聊天区一起透明）
-     *   composeBottomFragment       底部输入区
-     *   bottom_menu_toolbar         左下角那排按钮（附件/表情/语音/切换键盘）
-     *   edit_text_input             输入框容器
-     *   embedded_text_editor        输入框本体
-     *   bottom_panel / bottom_sheet_function  展开的底部功能面板
+     * id 全部来自真机 Mms.apk 的资源表（aapt2 dump resources），不是猜的：
+     *   add_attachment_button   左下角那个加号
+     *   bottom_menu_toolbar     加号那一排
+     *   embedded_text_editor    输入框本体
+     *   bottom_space_navigationbar  最底下导航键那片留白
+     *
+     * 明确排除 composeMessageLinearLayout（会话页根布局）：
+     * 动了它聊天区会一起透明，之前踩过这个坑。
      */
-    private val SMS_INPUT_BAR_IDS = listOf(
+    private val SMS_BOTTOM_IDS = listOf(
+        // 输入区整块
         "composeBottomFragment",
-        "bottom_menu_toolbar",
-        "edit_text_input",
-        "edit_text",
-        "embedded_text_editor",
-        "bottom_panel",
-        "bottom_sheet_function",
-        "blank_bottom_operate",
-        "bottom_container",
+        "composeMessageTitleBar",
+        // 输入行
+        "edit_text_input", "edit_text", "edit_content_layout", "content_input",
+        "embedded_text_editor", "send_button", "btnSendAudio", "im_change_send_mode",
+        // 左下角加号那一排
+        "bottom_menu_toolbar", "bottom_menu1", "bottom_menu2", "bottom_menu3",
+        "add_attachment_button", "attachment_layout", "attachment_editor",
+        "bottom_menu_switch_sms", "bottom_smscard_menu",
+        // 展开的功能面板
+        "bottom_panel", "bottom_sheet_function", "block_bottom_panel",
+        "blank_bottom_operate", "bottom_container",
+        "compose_bottom_smscard_menu_stub", "bottomSheetFrakeView",
+        "child_footer_custom_panel",
+        // 底部留白 / 导航键区域
+        "bottom_space", "bottom_space_navigationbar",
+        "bottom_view", "bottom_view_layout", "bottom_wrap",
+        "bottom_view_under_list", "bottom_view_under_list_container",
     )
 
-    private fun makeSmsInputBarTransparent(activity: Activity) {
+    /** 会话页根布局：绝对不能清 */
+    private val SMS_ROOT_ID = "composemessagelinearlayout"
+
+    private fun isSmsBottomId(id: String?): Boolean {
+        val l = id?.lowercase() ?: return false
+        if (l == SMS_ROOT_ID) return false
+        return SMS_BOTTOM_IDS.any { it.lowercase() == l }
+    }
+
+    /** 清一个控件的背景（记原值 + 防重入 + 标记成「我们处理过的」，别再加透明度） */
+    private fun clearBg(view: View, key: String) {
+        if (view.background == null) return
+        Guard.protect {
+            Originals.save(view, key, view.background)
+            ExtraHooks.withoutHook { view.background = null }
+        }
+        AlphaKit.markOurs(view)
+    }
+
+    /** 清自己 + 往下两层（输入框、加号、发送键各自都有底色） */
+    private fun clearBgDeep(view: View, depth: Int) {
+        if (ViewKit.idName(view)?.lowercase() == SMS_ROOT_ID) return
+        clearBg(view, "sms_bottom_bg")
+        if (depth <= 0 || view !is ViewGroup) return
+        for (i in 0 until view.childCount) {
+            val child = view.getChildAt(i) ?: continue
+            clearBgDeep(child, depth - 1)
+        }
+    }
+
+    /**
+     * attach 时按 id 直接清：底部输入栏是晚 inflate 的，
+     * 只在 onResume 扫一次会漏掉。
+     */
+    fun clearSmsBottomFor(view: View) {
+        val id = ViewKit.idName(view) ?: return
+        if (!isSmsBottomId(id)) return
+        clearBgDeep(view, 2)
+    }
+
+    fun makeSmsInputBarTransparent(activity: Activity) {
         if (activity.packageName != "com.android.mms") return
-        for (name in SMS_INPUT_BAR_IDS) {
+
+        // 1) 按 id 精确清
+        for (name in SMS_BOTTOM_IDS) {
             val id = runCatching {
                 activity.resources.getIdentifier(name, "id", activity.packageName)
             }.getOrDefault(0)
             if (id == 0) continue
             val v = runCatching { activity.findViewById<View>(id) }.getOrNull() ?: continue
-            Guard.protect {
-                Originals.save(v, "sms_bar_bg", v.background)
-                ExtraHooks.withoutHook { v.background = null }
+            clearBgDeep(v, 2)
+        }
+
+        // 2) 结构化兜底：从输入框往上三层（换 ROM 改了 id 也还能命中）
+        val editorId = runCatching {
+            activity.resources.getIdentifier("embedded_text_editor", "id", activity.packageName)
+        }.getOrDefault(0)
+        if (editorId != 0) {
+            var cur: View? = runCatching { activity.findViewById<View>(editorId) }.getOrNull()
+            var depth = 0
+            while (cur != null && depth < 4) {
+                if (ViewKit.idName(cur)?.lowercase() == SMS_ROOT_ID) break
+                clearBg(cur, "sms_bottom_bg")
+                cur = cur.parent as? View
+                depth++
             }
         }
     }
 
+    /**
+     * 清内容层背景，让窗口背景透出来。
+     *
+     * 联系人 / 拨号：清 content 下两层（列表、容器），跳过列表 item。
+     * 短信：只清列表页（会话页的聊天区要保留，走 makeSmsInputBarTransparent）。
+     */
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
-        // 短信不走这里：它只需要底部输入栏透明，聊天区要保留，
-        // 由 makeSmsInputBarTransparent 精确处理。
-        if (pkg != "com.android.contacts" && pkg != "com.android.phone") return
+        val isMms = pkg == "com.android.mms"
+        if (!isMms && pkg != "com.android.contacts" && pkg != "com.android.phone") return
+
+        // 短信只在「列表页」清；会话页（compose/conversation）不动，否则聊天区一起透明
+        if (isMms) {
+            val cn = activity.javaClass.name.lowercase()
+            val isChat = cn.contains("conversation") || cn.contains("compose") ||
+                cn.contains("chat") || cn.contains("messagelist")
+            if (isChat) return
+        }
 
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
 
         fun clearOne(v: View) {
             val id = ViewKit.idName(v)?.lowercase().orEmpty()
             if (id.contains("item")) return
+            if (id == SMS_ROOT_ID) return
             if (v.background == null) return
             Guard.protect {
                 Originals.save(v, "content_bg", v.background)
                 ExtraHooks.withoutHook { v.background = null }
             }
+            AlphaKit.markOurs(v)
         }
 
         Guard.protect {
@@ -1253,6 +1325,13 @@ object WindowBg {
                     for (j in 0 until root.childCount) {
                         val child = root.getChildAt(j) ?: continue
                         clearOne(child)
+                        // 短信列表：recycler_list 外面还套了一层不透明底，多清一层
+                        if (isMms && child is ViewGroup) {
+                            for (k in 0 until child.childCount) {
+                                val inner = child.getChildAt(k) ?: continue
+                                clearOne(inner)
+                            }
+                        }
                     }
                 }
             }
@@ -1276,6 +1355,18 @@ object WindowBg {
         return true
     }
 
+    /** 已经设过窗口背景的窗口 + 当时的签名，避免重复设置（重复设会闪、也会叠影） */
+    private val appliedWindowBg = java.util.WeakHashMap<android.view.Window, String>()
+
+    /** 读主题里原本的窗口背景，作为透明度渐变时的底色 */
+    private fun themeWindowBackground(activity: Activity): android.graphics.drawable.Drawable? =
+        runCatching {
+            val a = activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+            val d = a.getDrawable(0)
+            a.recycle()
+            d
+        }.getOrNull()
+
     fun apply(activity: Activity) {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return
@@ -1287,7 +1378,6 @@ object WindowBg {
         if (isKeyguard(cn)) return
 
         val isBiometric = isBiometricWindow(cn)
-        val module = moduleFor(pkg, isBiometric)
 
         // systemui 只放行生物识别窗口；桌面本体不套背景，但上滑面板 upslide 不是桌面
         if (pkg == "com.android.systemui" && !isBiometric) return
@@ -1303,27 +1393,44 @@ object WindowBg {
         if (!allowPackage(pkg)) return
         if (!rangeAllowed(activity)) return
 
+        val module = moduleFor(pkg, isBiometric)
         val file = ModFiles.find(module, "bg.png")
             ?: ModFiles.find(module, "light.png")
             ?: ModFiles.find(module, "dark.png")
             ?: return
         val bitmap = ModImages.load(file) ?: return
-        val drawable = BitmapDrawable(activity.resources, bitmap)
-        drawable.setGravity(android.view.Gravity.FILL)
-        // 不要用 alpha.txt（那是图片效果的 0-100），否则 0 会让窗口全透明、露出桌面
-        // 优先 window_alpha.txt(0-255)，其次 UI 写的 alpha.txt(0-100)
+
+        // 背景不透明度：window_alpha.txt(0-255) 优先，其次旧的 alpha.txt(0-100)
         val winAlpha = ModFiles.readInt(module, "window_alpha.txt")
             ?: ModFiles.readInt(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
             ?: 255
-        Guard.protect {
-            Originals.save(activity.window.decorView, "background", activity.window.decorView.background)
-            // 只设窗口这一层背景。
-            // 之前还在 decorView 上又设了一次，两层同图叠加，
-            // 滚动时两层重绘不同步，就会出现文字叠影。
-            // 关掉 PhoneWindow 拦截，避免同一张图被解码两次、又被替换一次
-            ExtraHooks.withoutHook {
-                activity.window.setBackgroundDrawable(drawable)
+
+        val window = activity.window ?: return
+        val signature = file.absolutePath + ":" + file.lastModified() + ":" + winAlpha
+        if (appliedWindowBg[window] == signature) return
+
+        val photo = BitmapDrawable(activity.resources, bitmap)
+        photo.setGravity(android.view.Gravity.FILL)
+        photo.alpha = winAlpha.coerceIn(0, 255)
+
+        // 底层保留主题自带的窗口背景：
+        // 「背景不透明度」调低时是渐隐到系统底色，而不是露出黑屏或上一帧，
+        // 后者在滚动时看起来就是拖影/残影。
+        val base = Originals.get(window, "window_base") as? android.graphics.drawable.Drawable
+            ?: themeWindowBackground(activity)?.also { Originals.save(window, "window_base", it) }
+
+        val drawable: android.graphics.drawable.Drawable =
+            if (base != null) {
+                android.graphics.drawable.LayerDrawable(arrayOf(base, photo))
+            } else {
+                photo
             }
+
+        Guard.protect {
+            // 只设窗口这一层。decorView 上再设一次会两层同图叠加，
+            // 滚动时两层重绘不同步就会出现文字叠影。
+            ExtraHooks.withoutHook { window.setBackgroundDrawable(drawable) }
+            appliedWindowBg[window] = signature
             clearContentBackground(activity)
             makeSmsInputBarTransparent(activity)
         }

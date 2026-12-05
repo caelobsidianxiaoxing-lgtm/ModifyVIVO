@@ -68,6 +68,9 @@ object ExtraHooks {
                 if (BUSY.get()) return
                 val view = param.thisObject as? View ?: return
                 Guard.protect { replaceBackgroundByViewId(view) }
+                // 页面自己重设背景之后，重新包一层透明度
+                // （不重新包的话，滚一下列表透明度就「自己恢复」了）
+                Guard.protect { AlphaKit.apply(view) }
             }
         }
         Guard.protect {
@@ -82,6 +85,7 @@ object ExtraHooks {
                 val view = param.thisObject as? View ?: return
                 val resId = param.args?.getOrNull(0) as? Int ?: return
                 Guard.protect { replaceByResourceName(view, resId) }
+                Guard.protect { AlphaKit.apply(view) }
             }
         }
         Guard.protect {
@@ -127,10 +131,14 @@ object ExtraHooks {
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         BUSY.set(true)
         try {
-            view.background = BitmapDrawable(view.resources, bitmap)
+            val d = BitmapDrawable(view.resources, bitmap)
+            d.setGravity(android.view.Gravity.FILL)
+            view.background = d
         } finally {
             BUSY.set(false)
         }
+        // 这是我们自己贴的素材：登记下来，不要再被点击框透明度压成半透明
+        AlphaKit.markOurs(view)
     }
 
     private fun replaceByResourceName(view: View, resId: Int) {
@@ -142,10 +150,13 @@ object ExtraHooks {
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         BUSY.set(true)
         try {
-            view.background = BitmapDrawable(view.resources, bitmap)
+            val d = BitmapDrawable(view.resources, bitmap)
+            d.setGravity(android.view.Gravity.FILL)
+            view.background = d
         } finally {
             BUSY.set(false)
         }
+        AlphaKit.markOurs(view)
     }
 
     /** PhoneWindow.setBackgroundDrawable：页面自己在 onCreate/onResume 重设背景时拦一层 */
@@ -174,7 +185,9 @@ object ExtraHooks {
                         if (pkg.contains("pay")) return
                         if (pkg.contains("launcher") && pkg != "com.vivo.upslide") return
 
-                        val module = WindowBg.moduleFor(pkg)
+                        // 生物识别窗口要走 fingerprint 模块，不能一律 background
+                        val cn = activity.javaClass.name.lowercase()
+                        val module = WindowBg.moduleFor(pkg, WindowBg.isBiometricWindow(cn))
                         val drawable = WindowBg.buildDrawable(activity, module) ?: return
                         BUSY.set(true)
                         try {

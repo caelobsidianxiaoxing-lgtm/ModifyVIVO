@@ -234,14 +234,27 @@ object ImageProcessor {
         if (n <= 0) return Color.BLACK
         return Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }
-
-    /** 整体盖一层白色，0=原图，100=全白 */
+    /**
+     * 整体透明：把图片自身的 alpha 乘下去。
+     *
+     * 以前这里是在图上盖一层白（越透明越白），拖到底只会「越来越白」，
+     * 看起来就是「透明度调不动」。现在改成真的改 alpha：
+     * 图片变成半透明，下面的窗口底色透上来。
+     */
     private fun applyAlpha(bitmap: Bitmap, alphaPct: Int) {
         val pct = alphaPct.coerceIn(0, 100)
-        if (pct <= 0) return
-        val canvas = Canvas(bitmap)
-        val paint = Paint()
-        paint.color = Color.argb((pct * 255 / 100), 255, 255, 255)
-        canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+        if (pct >= 100) return
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.alpha = (pct * 255 / 100).coerceIn(0, 255)
+        canvas.drawBitmap(bitmap, 0f, 0f, paint)
+        bitmap.eraseColor(Color.TRANSPARENT)
+        Canvas(bitmap).drawBitmap(out, 0f, 0f, null)
+        out.recycle()
     }
 }

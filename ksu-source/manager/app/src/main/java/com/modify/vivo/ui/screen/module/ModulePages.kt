@@ -111,6 +111,8 @@ fun BackgroundPageContent(moduleId: String) {
     var offset by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "offset", 0.5f)) }
     var alpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "alpha", 0f)) }
     var level1 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level1", 30f)) }
+    /** 背景不透明度：100 = 不透明，0 = 完全透明（写 window_alpha.txt） */
+    var winAlpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "win_alpha", 100f)) }
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
     // 预览实时套用：效果 + 纵向位置 + 整体透明度
@@ -169,14 +171,31 @@ fun BackgroundPageContent(moduleId: String) {
                 onValueChangeFinished = { UiPrefs.put(moduleId, "offset", offset) },
             )
 
+            // ① 真正决定「背景透不透」的滑条：写 window_alpha.txt（0-255）
             modSliderRow(
-                title = "整体透明度",
-                summary = "${alpha.toInt()}%",
-                value = alpha,
+                title = "背景不透明度",
+                summary = if (winAlpha >= 99.5f) {
+                    "100%（完全不透明）"
+                } else {
+                    "${winAlpha.toInt()}%（越低背景越淡，字越清楚）"
+                },
+                value = winAlpha,
                 range = 0f..100f,
-                onValueChange = { alpha = it },
-                onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
+                onValueChange = { winAlpha = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "win_alpha", winAlpha) },
             )
+
+            // ② 图片自身的透明度，只有选「整体透明」效果时才出现
+            if (mode == 2) {
+                modSliderRow(
+                    title = "图片整体透明",
+                    summary = "${alpha.toInt()}%",
+                    value = alpha,
+                    range = 0f..100f,
+                    onValueChange = { alpha = it },
+                    onValueChangeFinished = { UiPrefs.put(moduleId, "alpha", alpha) },
+                )
+            }
 
             modHeader("点击框透明度")
             modNote("0 = 完全透明（只剩背景图） · 100 = 完全不透明")
@@ -247,6 +266,11 @@ fun BackgroundPageContent(moduleId: String) {
                             moduleId, offset, mode, alpha.toInt(),
                         )
                         ok = ModConfigRepo.write(moduleId, "alpha.txt", alpha.toInt().toString()) && ok
+                        // 背景不透明度：这才是真正让背景变透的那个值（0-255）
+                        ok = ModConfigRepo.write(
+                            moduleId, "window_alpha.txt",
+                            (winAlpha.coerceIn(0f, 100f) * 255f / 100f).toInt().toString(),
+                        ) && ok
                         ModConfigRepo.write(moduleId, "click_alpha.txt", "${level1.toInt()}\n${level2.toInt()}")
                         // 覆盖范围写到目标进程能读的文件，否则开关不生效
                         ModConfigRepo.write(
@@ -258,12 +282,13 @@ fun BackgroundPageContent(moduleId: String) {
                 }
             },
             onReset = {
-                mode = 0; offset = 0.5f; alpha = 0f; level1 = 30f; level2 = 30f
+                mode = 0; offset = 0.5f; alpha = 0f; level1 = 30f; level2 = 30f; winAlpha = 100f
                 UiPrefs.put(moduleId, "mode", 0)
                 UiPrefs.put(moduleId, "offset", 0.5f)
                 UiPrefs.put(moduleId, "alpha", 0f)
                 UiPrefs.put(moduleId, "level1", 30f)
                 UiPrefs.put(moduleId, "level2", 30f)
+                UiPrefs.put(moduleId, "win_alpha", 100f)
                 scope.launch {
                     ModConfigRepo.delete(moduleId, "src.png")
                     ModConfigRepo.delete(moduleId, "bg.png")
