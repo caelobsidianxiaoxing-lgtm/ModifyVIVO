@@ -1,9 +1,17 @@
 package com.modify.vivo.mod.engine
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.widget.ImageView
+import com.modify.vivo.mod.ModFiles
 import com.modify.vivo.mod.ModImages
 import com.modify.vivo.mod.ModuleRegistry
 import de.robv.android.xposed.XC_MethodHook
@@ -46,6 +54,7 @@ object ExtraHooks {
         hookBackground("setBackgroundDrawable")
         hookBackgroundResource()
         hookPhoneWindow()
+        hookWindowBackgroundResource()
         hookImageSetter()
     }
 
@@ -68,9 +77,10 @@ object ExtraHooks {
                 if (BUSY.get()) return
                 val view = param.thisObject as? View ?: return
                 Guard.protect { replaceBackgroundByViewId(view) }
-                // 页面自己重设背景之后，重新包一层透明度
-                // （不重新包的话，滚一下列表透明度就「自己恢复」了）
-                Guard.protect { AlphaKit.apply(view) }
+                // 页面自己重设背景之后，必须「先忘掉再重包」：
+                // 只调 apply 会被 wrapped 标记拦住 → 卡片在滑动时反复丢掉透明度，
+                // 看上去就是忽明忽暗的闪烁。
+                Guard.protect { AlphaKit.forget(view); AlphaKit.apply(view) }
             }
         }
         Guard.protect {
@@ -85,7 +95,7 @@ object ExtraHooks {
                 val view = param.thisObject as? View ?: return
                 val resId = param.args?.getOrNull(0) as? Int ?: return
                 Guard.protect { replaceByResourceName(view, resId) }
-                Guard.protect { AlphaKit.apply(view) }
+                Guard.protect { AlphaKit.forget(view); AlphaKit.apply(view) }
             }
         }
         Guard.protect {
@@ -131,14 +141,42 @@ object ExtraHooks {
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         BUSY.set(true)
         try {
-            val d = BitmapDrawable(view.resources, bitmap)
-            d.setGravity(android.view.Gravity.FILL)
-            view.background = d
+            view.background = buildCardDrawable(view, module, id, bitmap)
         } finally {
             BUSY.set(false)
         }
         // 这是我们自己贴的素材：登记下来，不要再被点击框透明度压成半透明
         AlphaKit.markOurs(view)
+    }
+
+    /**
+     * 卡片素材 Drawable。
+     *
+     * 系统卡片 A 支持运行期「蔓延」：读 system_card/spread.txt（0-100），
+     * 在 draw 时用径向 DST_OUT 把卡片外圈擦成透明，让页面背景自然透上来。
+     * 以前蔓延只在「选图那一刻」烘焙进 png，事后拖滑块完全不生效 —— 现在不用重选图。
+     */
+    private fun buildCardDrawable(
+        view: View,
+        module: String,
+        key: String,
+        bitmap: android.graphics.Bitmap,
+    ): Drawable {
+        val spread = if (module == "system_card" && isCardA(key)) {
+            ModFiles.readInt("system_card", "spread.txt") ?: 0
+        } else {
+            0
+        }
+        if (spread > 0) return SpreadDrawable(view.resources, bitmap, spread)
+        val d = BitmapDrawable(view.resources, bitmap)
+        d.setGravity(android.view.Gravity.FILL)
+        return d
+    }
+
+    private fun isCardA(key: String): Boolean {
+        val k = key.lowercase()
+        return k == "card_a" || k.contains("vv_origin_ocean_card_view") ||
+            k.contains("origin_ocean") || k == "banner" || k == "img_card"
     }
 
     private fun replaceByResourceName(view: View, resId: Int) {
@@ -150,9 +188,7 @@ object ExtraHooks {
         if (bitmap.width <= 1 || bitmap.height <= 1) return
         BUSY.set(true)
         try {
-            val d = BitmapDrawable(view.resources, bitmap)
-            d.setGravity(android.view.Gravity.FILL)
-            view.background = d
+            view.background = buildCardDrawable(view, module, key, bitmap)
         } finally {
             BUSY.set(false)
         }
@@ -172,6 +208,10 @@ object ExtraHooks {
                         val win = param.thisObject ?: return
                         // 页面传 null 表示清除背景，不强塞图片
                         param.args?.getOrNull(0) ?: return
+                        // 我们已经在窗口上贴好了 → 别再拦。
+                        // 否则滑动时页面每帧重设窗口底色，我们每帧把它换成壁纸，
+                        // 两个状态来回切，就是「疯狂闪烁」。
+                        (win as? android.view.Window)?.let { if (WindowBg.windowApplied(it)) return }
                         // PhoneWindow 没有 getContext()，读内部 mContext 字段
                         val ctx = runCatching {
                             val f = win.javaClass.getDeclaredField("mContext")
@@ -202,6 +242,31 @@ object ExtraHooks {
     }
 
     // ------------------------------------------------------------ 图片层
+
+    /**
+     * Window.setBackgroundDrawableResource(int)
+     *
+     * 拨号页 / 部分 vivo 页面用这个方法重设窗口底色，不走 setBackgroundDrawable，
+     * 我们原来的拦截漏掉 → 整页纯黑、壁纸整个不见。
+     * 这里在页面设完之后补一次 WindowBg.apply（内部会校验是不是被顶掉了）。
+     */
+    private fun hookWindowBackgroundResource() {
+        Guard.protect {
+            XposedHelpers.findAndHookMethod(
+                android.view.Window::class.java,
+                "setBackgroundDrawableResource",
+                Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (BUSY.get()) return
+                        val win = param.thisObject as? android.view.Window ?: return
+                        val activity = AlphaKit.activityOf(win.context) ?: return
+                        Guard.protect { WindowBg.apply(activity) }
+                    }
+                },
+            )
+        }
+    }
 
     private fun hookImageSetter() {
         Guard.protect {
@@ -266,7 +331,8 @@ object ExtraHooks {
         val bitmap = ModImages.load(file) ?: return
         BUSY.set(true)
         try {
-            iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
+            // 卡片 A 走蔓延 Drawable：spread.txt > 0 时外圈擦成透明
+            iv.setImageDrawable(buildCardDrawable(iv, "system_card", alias ?: key, bitmap))
             iv.imageTintList = null
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.imageAlpha = 255
@@ -359,5 +425,61 @@ object ExtraHooks {
                 lower == lid || base == lid
             }
         }?.id
+    }
+}
+
+/**
+ * 卡片「蔓延」Drawable。
+ *
+ * 把 bitmap 画进一个图层，再用径向 DST_OUT 渐变把外圈擦成半透明/透明，
+ * 卡片边缘就和背后的页面背景连成一片（= 设置页「蔓延浓度」想要的效果）。
+ *
+ * 以前蔓延只在选图那一刻烘焙进 card_a.png，事后拖滑块不生效、重选图才看得到；
+ * 现在改为运行期绘制，改 system_card/spread.txt（0-100）即可立刻生效。
+ */
+class SpreadDrawable(
+    res: android.content.res.Resources,
+    bitmap: android.graphics.Bitmap,
+    private val strength: Int,
+) : BitmapDrawable(res, bitmap) {
+
+    private val eraser = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(canvas: Canvas) {
+        val pct = strength.coerceIn(0, 100)
+        if (pct <= 0) {
+            super.draw(canvas)
+            return
+        }
+        val b = bounds
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        if (w <= 1f || h <= 1f) {
+            super.draw(canvas)
+            return
+        }
+        val save = canvas.saveLayerAlpha(
+            b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), 255,
+        )
+        try {
+            super.draw(canvas)
+            eraser.reset()
+            eraser.isAntiAlias = true
+            eraser.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            eraser.shader = RadialGradient(
+                b.left + w / 2f,
+                b.top + h / 2f,
+                maxOf(w, h) * 0.62f,
+                intArrayOf(Color.TRANSPARENT, Color.BLACK),
+                floatArrayOf((0.96f - pct / 100f * 0.58f).coerceIn(0.30f, 0.96f), 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(
+                b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), eraser,
+            )
+        } finally {
+            eraser.shader = null
+            canvas.restoreToCount(save)
+        }
     }
 }

@@ -164,7 +164,20 @@ object AlphaKit {
         if (view !is ViewGroup) return
         if (view is TextView || view is ImageView) return
         if (isOurs(view)) return
-        if (wrapped[view] == true) return
+        // 根容器（DecorView / android.R.id.content）一律不包：
+        // 它的背景就是窗口背景，包一层会把整页壁纸按比例压暗甚至压没，
+        // 滑动时页面重建这一层，看起来就是「疯狂闪烁」。
+        if (view.parent == null) return
+        if (isRootContent(view)) return
+        // 滚动容器本身不包：saveLayer 里装 RecyclerView/ListView，
+        // 滑动时子项复用、旧图层没清干净，会出现整行重影（拖影）。
+        if (isScrollContainer(view)) return
+        if (wrapped[view] == true) {
+            // 应用自己重设过背景 → 我们的包装被顶掉了，重新包一层，
+            // 否则滑动时卡片会在「半透明 / 不透明白底」之间来回跳。
+            if (view.background is AlphaWrapDrawable) return
+            wrapped.remove(view)
+        }
         if (shouldSkipId(idNameOf(view))) return
 
         val background = view.background ?: return
@@ -207,6 +220,21 @@ object AlphaKit {
         return FLOATING_IDS.any { l.contains(it) }
     }
 
+    /** 页面根容器：窗口背景就挂在它身上，绝不能套透明度 */
+    private fun isRootContent(view: View): Boolean {
+        if (view.id == android.R.id.content) return true
+        val p = view.parent as? View ?: return false
+        return p.id == android.R.id.content
+    }
+
+    /** 滚动容器（按类名判断，避免引入 androidx 依赖） */
+    private fun isScrollContainer(view: View): Boolean {
+        val cn = view.javaClass.name.lowercase()
+        return cn.contains("recyclerview") || cn.contains("scrollview") ||
+            cn.contains("listview") || cn.contains("gridview") ||
+            cn.contains("viewpager") || cn.contains("abslistview")
+    }
+
     private fun idNameOf(view: View): String? = ViewKit.idName(view)
 
     /** 从 Context 里挖出 Activity（ContextWrapper 链） */
@@ -239,6 +267,8 @@ class AlphaWrapDrawable internal constructor(
     private val host: WeakReference<View> = WeakReference(view)
     private val minWidth: Float = view.resources.displayMetrics.widthPixels * 0.45f
     private val minHeight: Float = 36f * view.resources.displayMetrics.density
+    /** 超过半屏高的容器不套透明度：那是整页容器，套了就是整页压暗/滑动重影 */
+    private val maxHeight: Float = view.resources.displayMetrics.heightPixels * 0.55f
 
     /** 上次使用的配置代数；变了才重新取档位 */
     private var usedGeneration = Int.MIN_VALUE
@@ -261,6 +291,11 @@ class AlphaWrapDrawable internal constructor(
             return
         }
         if (v.width < minWidth || v.height < minHeight) {
+            inner.draw(canvas)
+            return
+        }
+        // 整页容器不套：它一缩水就是整页变暗，滑动时还会拖影
+        if (v.height > maxHeight) {
             inner.draw(canvas)
             return
         }

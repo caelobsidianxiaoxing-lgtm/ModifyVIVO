@@ -732,10 +732,12 @@ fun SystemCardPageContent(moduleId: String) {
     val pickerA = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val okA = if (cropEnabled) {
-                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, spreadPercent = spread.toInt())
+                // 蔓延不再烘焙进 png：改成运行期按 spread.txt 画，避免叠加两次
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, spreadPercent = 0)
             } else {
                 ModConfigRepo.saveImageAs(moduleId, uri, "card_a.png")
             }
+            ModConfigRepo.write(moduleId, "spread.txt", spread.toInt().toString())
             status = if (okA) "卡片 A 已选择" else "保存失败"
             reloadA()
         }
@@ -743,7 +745,7 @@ fun SystemCardPageContent(moduleId: String) {
     val pickerB = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val okB = if (cropEnabled) {
-                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 1860f, spreadPercent = spread.toInt())
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_b.png", 1242f, 1860f, spreadPercent = 0)
             } else {
                 ModConfigRepo.saveImageAs(moduleId, uri, "card_b.png")
             }
@@ -771,7 +773,13 @@ fun SystemCardPageContent(moduleId: String) {
             value = spread,
             range = 0f..100f,
             onValueChange = { spread = it },
-            onValueChangeFinished = { UiPrefs.put(moduleId, "spread", spread) },
+            onValueChangeFinished = {
+                UiPrefs.put(moduleId, "spread", spread)
+                // 运行期按这个值画，改完重进「关于手机」页即可看到，不用重选图片
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "spread.txt", spread.toInt().toString())
+                }
+            },
         )
         modActionRow("恢复原图", "删除自定义顶部图", {
             scope.launch { ModConfigRepo.delete(moduleId, "card_a.png"); reloadA() }
@@ -786,11 +794,17 @@ fun SystemCardPageContent(moduleId: String) {
 
         modApplyBar(
             restartPackages = listOf("com.android.settings", "com.bbk.updater"),
-            onApply = { status = "已应用，目标应用会自动重启" },
+            onApply = {
+                scope.launch {
+                    ModConfigRepo.write(moduleId, "spread.txt", spread.toInt().toString())
+                }
+                status = "已应用，目标应用会自动重启"
+            },
             onReset = {
                 scope.launch {
                     ModConfigRepo.delete(moduleId, "card_a.png")
                     ModConfigRepo.delete(moduleId, "card_b.png")
+                    ModConfigRepo.delete(moduleId, "spread.txt")
                 }
                 reloadA()
                 reloadB()
@@ -1061,10 +1075,94 @@ fun ClickAlphaPageContent(moduleId: String) {
 
 @Composable
 fun GameSidebarPageContent(moduleId: String) {
-    ComingSoonPage(
-        title = "游戏侧边栏",
-        subtitle = "侧边栏背景与图标将在这里配置",
-    )
+    val scope = rememberCoroutineScope()
+    val (left, reloadLeft) = rememberImage(moduleId, "left.png")
+    val (right, reloadRight) = rememberImage(moduleId, "right.png")
+    val (whole, reloadWhole) = rememberImage(moduleId, "bg.png")
+    var invert by remember { mutableStateOf(UiPrefs.bool(moduleId, "invert", false)) }
+    var status by remember { mutableStateOf("") }
+
+    val pickerLeft = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val ok = ModConfigRepo.savePanelImage(moduleId, uri, "left.png", invertColors = invert)
+            status = if (ok) "左侧面板图已保存" else "保存失败（检查 root）"
+            reloadLeft()
+        }
+    }
+    val pickerRight = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val ok = ModConfigRepo.savePanelImage(moduleId, uri, "right.png", invertColors = invert)
+            status = if (ok) "右侧面板图已保存" else "保存失败（检查 root）"
+            reloadRight()
+        }
+    }
+    val pickerWhole = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val ok = ModConfigRepo.savePanelImage(moduleId, uri, "bg.png", invertColors = invert)
+            status = if (ok) "通用面板图已保存" else "保存失败（检查 root）"
+            reloadWhole()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        modNote("侧边栏是悬浮面板：从左边滑出用 left.png，从右边滑出用 right.png，都没配时用 bg.png。改完重开游戏生效。")
+        modSwitchRow(
+            title = "反色（颜色反转）",
+            summary = "面板本来是黑的、素材也是黑的看不清时打开它，保存时把颜色反过来",
+            checked = invert,
+        ) {
+            invert = it
+            UiPrefs.put(moduleId, "invert", it)
+        }
+
+        modHeader("左侧滑出的面板")
+        // 浅灰底预览：黑底素材在深色主题里贴在黑底上根本看不见
+        modPreviewOnLight(left, 0.7f)
+        modActionRow("选择图片", "不裁比例，最长边压到 1600", { pickerLeft.launch("image/*") })
+        if (left != null) {
+            modActionRow("清除", "恢复默认左侧面板", {
+                scope.launch { ModConfigRepo.delete(moduleId, "left.png"); reloadLeft() }
+            })
+        }
+
+        modHeader("右侧滑出的面板")
+        modPreviewOnLight(right, 0.7f)
+        modActionRow("选择图片", "不裁比例，最长边压到 1600", { pickerRight.launch("image/*") })
+        if (right != null) {
+            modActionRow("清除", "恢复默认右侧面板", {
+                scope.launch { ModConfigRepo.delete(moduleId, "right.png"); reloadRight() }
+            })
+        }
+
+        modHeader("两侧通用兜底")
+        modPreviewOnLight(whole, 0.7f)
+        modActionRow("选择图片", "left / right 都没配时用这张", { pickerWhole.launch("image/*") })
+        if (whole != null) {
+            modActionRow("清除", "恢复默认兜底图", {
+                scope.launch { ModConfigRepo.delete(moduleId, "bg.png"); reloadWhole() }
+            })
+        }
+
+        if (status.isNotEmpty()) modNote(status)
+
+        modApplyBar(
+            restartPackages = listOf("com.vivo.gamecube"),
+            onApply = { status = "已应用，侧边栏进程会自动重启" },
+            onReset = {
+                scope.launch {
+                    ModConfigRepo.delete(moduleId, "left.png")
+                    ModConfigRepo.delete(moduleId, "right.png")
+                    ModConfigRepo.delete(moduleId, "bg.png")
+                }
+                UiPrefs.put(moduleId, "invert", false)
+                invert = false
+                reloadLeft()
+                reloadRight()
+                reloadWhole()
+                status = "已恢复默认"
+            },
+        )
+    }
 }
 
 /**

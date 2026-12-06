@@ -11,6 +11,7 @@ package com.modify.vivo.ui.screen.module
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -202,6 +204,32 @@ fun modTextFieldRow(
     }
 }
 
+/**
+ * 反色底预览。
+ *
+ * 黑底素材在深色主题下贴在黑色预览框里会完全看不见（游戏侧边栏就踩过这个坑），
+ * 这里垫一块浅灰底，图和底永远有对比。
+ */
+@Composable
+fun modPreviewOnLight(bitmap: Bitmap?, aspect: Float = 0.6f) {
+    if (bitmap == null) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspect)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFFECECEC)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "预览",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
+    }
+}
+
 @Composable
 fun modPreview(
     bitmap: Bitmap?,
@@ -209,8 +237,7 @@ fun modPreview(
     emptyText: String = "",
     alpha: Float = 1f,
     cornerRadius: androidx.compose.ui.unit.Dp = 16.dp,
-) {
-    // 没有选图就完全不渲染：不占位置，也不显示占位文字
+) {    // 没有选图就完全不渲染：不占位置，也不显示占位文字
     if (bitmap == null) return
 
     Box(

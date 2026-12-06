@@ -14,6 +14,8 @@ package com.modify.vivo.mod.config
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -252,6 +254,35 @@ object ImageProcessor {
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.alpha = (pct * 255 / 100).coerceIn(0, 255)
+        canvas.drawBitmap(bitmap, 0f, 0f, paint)
+        bitmap.eraseColor(Color.TRANSPARENT)
+        Canvas(bitmap).drawBitmap(out, 0f, 0f, null)
+        out.recycle()
+    }
+
+    /**
+     * 反色（颜色反转）。
+     *
+     * 游戏侧边栏、卡包这类面板本身是黑底，如果素材也是黑底白线，
+     * 贴在面板上就「看不见」。勾「反色」后把图反过来存：黑变白、白变黑。
+     */
+    fun invert(bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.colorFilter = ColorMatrixColorFilter(
+            ColorMatrix(
+                floatArrayOf(
+                    -1f, 0f, 0f, 0f, 255f,
+                    0f, -1f, 0f, 0f, 255f,
+                    0f, 0f, -1f, 0f, 255f,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+        )
         canvas.drawBitmap(bitmap, 0f, 0f, paint)
         bitmap.eraseColor(Color.TRANSPARENT)
         Canvas(bitmap).drawBitmap(out, 0f, 0f, null)

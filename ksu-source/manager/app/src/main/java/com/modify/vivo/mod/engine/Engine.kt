@@ -519,6 +519,21 @@ object Engine {
         val root = activity.window?.decorView ?: return
         ViewKit.walk(root).forEach { onView(it) }
         Probe.logActivity(activity)
+
+        // 短信会话页：输入栏 / 加号 / 功能面板都是后 inflate 的，
+        // onResume 扫一次必然漏，这里在页面就绪后再补两次。
+        if (activity.packageName == "com.android.mms") {
+            listOf(400L, 1200L).forEach { delay ->
+                runCatching {
+                    root.postDelayed({
+                        Guard.protect {
+                            makeSmsInputBarTransparent(activity)
+                            clearSmsBottomArea(activity)
+                        }
+                    }, delay)
+                }
+            }
+        }
     }
 
     private fun onView(view: View) {
@@ -533,7 +548,12 @@ object Engine {
         if (packageName == "com.android.mms") Guard.protect { WindowBg.clearSmsBottomFor(view) }
 
         if (isDialpadPkg()) Guard.protect { applyDialpadKey(view) }
-        if (isCardPkg()) Guard.protect { applyCardPanel(view) }
+        // 卡包：upslide / card / cardstore 里跑，个别机型面板挂在 systemui 进程
+        if (isCardPkg() || packageName == "com.android.systemui") {
+            Guard.protect { applyCardPanel(view) }
+        }
+        // 游戏侧边栏：悬浮面板不是 Activity，必须靠 attach 后按尺寸套图
+        if (isGamePkg()) Guard.protect { scheduleGameSidebar(view) }
 
         // 指纹卡片圆角
         if (packageName.contains("fingerprint") || packageName == "com.android.systemui") {
@@ -576,9 +596,22 @@ object Engine {
         Guard.protect { Probe.logView(view) }
     }
 
+    /**
+     * 游戏侧边栏是 WindowManager 悬浮窗，attach 那一刻宽高还是 0，
+     * 直接套图必然判成「太小」而跳过 —— 延迟一拍等 layout 完成再套。
+     */
+    private fun scheduleGameSidebar(view: View) {
+        if (view.parent != null) return
+        if (view !is ViewGroup) return
+        runCatching {
+            view.postDelayed({ Guard.protect { applyGameSidebar(view) } }, 300L)
+        }
+    }
+
     /** 游戏侧边栏：左侧 left.png，右侧 right.png，兜底 bg.png */
     private fun applyGameSidebar(view: View) {
         if (view.width <= 0 || view.height <= 0) return
+        if (AlphaKit.isOurs(view)) return
         val dm = view.resources.displayMetrics
         // 只处理占到一定面积的面板，避免小图标被换
         if (view.width < dm.widthPixels * 0.15f || view.height < dm.heightPixels * 0.15f) return
@@ -703,34 +736,58 @@ object Engine {
      *
      * 记忆卡只在卡包管理页出现，桌面划出的面板看不到，所以不处理。
      */
-    /** 卡包面板背景（精确 id，不用 contains，避免误伤按钮） */
+    /** 卡包面板背景（精确 id，不用 contains，避免误伤按钮）
+     *  id 全部来自真机 /system/app/SuperCard/SuperCard.apk 的资源表（aapt2 dump resources）：
+     *  cardBgView / cardPanel / cardPageContainer / backgroundView / img_bg
+     *  追加：rel_bg / rel_card / card_container / frm_card / keep_background /
+     *        shadow_bg_view / sidedock_allbox_bg / screenShotBgView
+     */
     private val CARD_PANEL_IDS = setOf(
         "cardbgview", "cardpanel", "cardpagecontainer", "backgroundview", "img_bg", "backimage",
+        "rel_bg", "card_container", "frm_card", "keep_background",
+        "shadow_bg_view", "sidedock_allbox_bg", "screenshotbgview",
     )
 
     /** 支付卡 / 相机卡（精确 id） */
     private val CARD_PAY_IDS = setOf("pay_card", "pay_container")
-    private val CARD_CAMERA_IDS = setOf("camera_card")
+    private val CARD_CAMERA_IDS = setOf("camera_card", "camera_card_container")
 
     private fun applyCardPanel(view: View) {
-        val id = ViewKit.idName(view)?.lowercase() ?: return
+        val id = ViewKit.idName(view)?.lowercase()
 
-        // 只认精确 id：卡包本体背景
-        if (id in CARD_PANEL_IDS) {
-            AssetLocator.find("super_card", "bg.png")?.let { setBackground(view, it) }
-            return
+        // 1) 先按 id 精确命中
+        if (id != null) {
+            if (id in CARD_PANEL_IDS) {
+                AssetLocator.find("super_card", "bg.png")?.let { setBackground(view, it) }
+                return
+            }
+            if (id in CARD_PAY_IDS) {
+                AssetLocator.find("super_card", "bg_paycard")?.let { setBackground(view, it) }
+                return
+            }
+            if (id in CARD_CAMERA_IDS) {
+                AssetLocator.find("super_card", "bg_camera_card")?.let { setBackground(view, it) }
+                return
+            }
         }
 
-        // 支付卡
-        if (id in CARD_PAY_IDS) {
-            AssetLocator.find("super_card", "bg_paycard")?.let { setBackground(view, it) }
-            return
+        // 2) 结构兜底：卡包是 WindowManager 悬浮窗，根节点常常没有 id，
+        //    尺寸要等 layout 之后才知道，所以延迟一拍再判。
+        if (view.parent == null && view is ViewGroup) {
+            runCatching {
+                view.postDelayed({ Guard.protect { applyCardRoot(view) } }, 260L)
+            }
         }
+    }
 
-        // 相机卡
-        if (id in CARD_CAMERA_IDS) {
-            AssetLocator.find("super_card", "bg_camera_card")?.let { setBackground(view, it) }
-        }
+    /** 悬浮窗根节点：占到 55% 屏幕就当卡包面板，套 super_card/bg.png */
+    private fun applyCardRoot(view: View) {
+        if (AlphaKit.isOurs(view)) return
+        val dm = view.resources.displayMetrics
+        if (view.width < dm.widthPixels * 0.55f) return
+        if (view.height < dm.heightPixels * 0.45f) return
+        val file = AssetLocator.find("super_card", "bg.png") ?: return
+        setBackground(view, file)
     }
     private fun slotOf(view: View): Int {
         var cur: View? = view
@@ -1299,10 +1356,50 @@ object WindowBg {
     /** 会话页根布局：绝对不能清 */
     private val SMS_ROOT_ID = "composemessagelinearlayout"
 
+    /**
+     * 底部条关键字：vivo 每代 Mms 的 id 都在变，
+     * 光靠上面那张精确 id 表一定漏，这里再兜一层关键字。
+     */
+    private val SMS_BOTTOM_KEYWORDS = listOf(
+        "bottom", "menu", "panel", "input", "edit", "send", "blank", "space",
+        "footer", "_bar",
+    )
+
     private fun isSmsBottomId(id: String?): Boolean {
         val l = id?.lowercase() ?: return false
         if (l == SMS_ROOT_ID) return false
-        return SMS_BOTTOM_IDS.any { it.lowercase() == l }
+        if (SMS_BOTTOM_IDS.any { it.lowercase() == l }) return true
+        // 顶部区域不吃关键字，避免把标题栏也清了
+        if (l.contains("title") || l.contains("header") || l.startsWith("top")) return false
+        return SMS_BOTTOM_KEYWORDS.any { l.contains(it) }
+    }
+
+    /**
+     * 会话页底部兜底清理。
+     *
+     * 输入栏/功能面板是后来 inflate 的，onResume 扫一次经常扫不到，
+     * 这里在页面就绪后延迟再扫一遍：屏幕下方 32% 内、宽条状、不是我们贴的素材的容器，
+     * 背景一律清掉，让窗口背景（也就是自定义壁纸）透上来。
+     */
+    private fun clearSmsBottomArea(activity: Activity) {
+        if (activity.packageName != "com.android.mms") return
+        val root = activity.window?.decorView ?: return
+        val dm = activity.resources.displayMetrics
+        val limit = dm.heightPixels * 0.68f
+        val loc = IntArray(2)
+        ViewKit.walk(root).forEach { v ->
+            if (v === root) return@forEach
+            if (v is android.widget.TextView || v is android.widget.ImageView) return@forEach
+            val id = ViewKit.idName(v)?.lowercase() ?: return@forEach
+            if (id == SMS_ROOT_ID) return@forEach
+            if (AlphaKit.isOurs(v)) return@forEach
+            if (v.background == null) return@forEach
+            if (v.height <= 0 || v.width < dm.widthPixels * 0.4f) return@forEach
+            if (v.height > dm.heightPixels * 0.6f) return@forEach
+            v.getLocationOnScreen(loc)
+            if (loc[1] + v.height < limit) return@forEach
+            Guard.protect { clearBg(v, "sms_bottom_bg") }
+        }
     }
 
     /** 清一个控件的背景（记原值 + 防重入 + 标记成「我们处理过的」，别再加透明度） */
@@ -1390,6 +1487,8 @@ object WindowBg {
             val id = ViewKit.idName(v)?.lowercase().orEmpty()
             if (id.contains("item")) return
             if (id == SMS_ROOT_ID) return
+            // 我们自己贴上去的素材（拨号键区图、卡片图）不能清
+            if (AlphaKit.isOurs(v)) return
             if (v.background == null) return
             Guard.protect {
                 Originals.save(v, "content_bg", v.background)
@@ -1406,11 +1505,16 @@ object WindowBg {
                     for (j in 0 until root.childCount) {
                         val child = root.getChildAt(j) ?: continue
                         clearOne(child)
-                        // 短信列表：recycler_list 外面还套了一层不透明底，多清一层
-                        if (isMms && child is ViewGroup) {
+                        // 短信列表 / 拨号通话记录：外面还套了一层不透明底，多清两层
+                        if (child is ViewGroup) {
                             for (k in 0 until child.childCount) {
                                 val inner = child.getChildAt(k) ?: continue
                                 clearOne(inner)
+                                if (inner is ViewGroup) {
+                                    for (m in 0 until inner.childCount) {
+                                        clearOne(inner.getChildAt(m) ?: continue)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1438,6 +1542,19 @@ object WindowBg {
 
     /** 已经设过窗口背景的窗口 + 当时的签名，避免重复设置（重复设会闪、也会叠影） */
     private val appliedWindowBg = java.util.WeakHashMap<android.view.Window, String>()
+
+    /** 我们真正设进窗口的那张 Drawable：用来判断应用有没有把它顶掉 */
+    private val appliedWindowDrawable = java.util.WeakHashMap<android.view.Window, android.graphics.drawable.Drawable>()
+
+    /** 这个窗口现在挂的是不是我们设的背景（应用自己重设过就不算了） */
+    private fun stillApplied(window: android.view.Window): Boolean {
+        val ours = appliedWindowDrawable[window] ?: return false
+        val current = runCatching { window.peekDecorView()?.background }.getOrNull()
+        return current != null && current === ours
+    }
+
+    /** 供 ExtraHooks 用：已经由我们设过且没被顶掉的窗口，不要重复拦 */
+    fun windowApplied(window: android.view.Window): Boolean = stillApplied(window)
 
     /** 读主题里原本的窗口背景，作为透明度渐变时的底色 */
     private fun themeWindowBackground(activity: Activity): android.graphics.drawable.Drawable? =
@@ -1488,7 +1605,10 @@ object WindowBg {
 
         val window = activity.window ?: return
         val signature = file.absolutePath + ":" + file.lastModified() + ":" + winAlpha
-        if (appliedWindowBg[window] == signature) return
+        // 同一张图 + 我们设的 drawable 还在 → 跳过；
+        // 如果应用自己把窗口背景顶掉了（拨号页、部分 vivo 页面会这么干），
+        // 这里必须重新贴一次，否则那一页就是纯黑，滑动时还会一会儿有一会儿没。
+        if (appliedWindowBg[window] == signature && stillApplied(window)) return
 
         val photo = BitmapDrawable(activity.resources, bitmap)
         photo.setGravity(android.view.Gravity.FILL)
@@ -1512,6 +1632,7 @@ object WindowBg {
             // 滚动时两层重绘不同步就会出现文字叠影。
             ExtraHooks.withoutHook { window.setBackgroundDrawable(drawable) }
             appliedWindowBg[window] = signature
+            appliedWindowDrawable[window] = drawable
             clearContentBackground(activity)
             makeSmsInputBarTransparent(activity)
         }

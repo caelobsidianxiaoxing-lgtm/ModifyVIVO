@@ -225,8 +225,58 @@ object ModConfigRepo {
             }.getOrDefault(false)
         }
 
-    suspend fun loadImage(module: String, name: String): android.graphics.Bitmap? =
-        withContext(Dispatchers.IO) {
+    /**
+     * 游戏侧边栏 / 卡包这类「悬浮面板」素材：解码 → 可选反色 → 限长边 1600 → 写入。
+     *
+     * 不裁比例：侧边栏高度随面板走，硬裁会把人脸/图标切掉。
+     * 反色用于「素材是黑底白线、面板也是黑的」这种看不见的情况。
+     */
+    suspend fun savePanelImage(
+        module: String,
+        uri: Uri,
+        name: String,
+        invertColors: Boolean = false,
+        maxSide: Int = 1600,
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = ksuApp.contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it)
+            } ?: return@runCatching false
+
+            val longest = maxOf(src.width, src.height)
+            val scaled = if (longest > maxSide) {
+                val ratio = maxSide.toFloat() / longest
+                android.graphics.Bitmap.createScaledBitmap(
+                    src,
+                    (src.width * ratio).toInt().coerceAtLeast(1),
+                    (src.height * ratio).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                src
+            }
+            val work = if (scaled.isMutable) scaled
+            else scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true) ?: return@runCatching false
+            if (invertColors) ImageProcessor.invert(work)
+
+            val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
+            tmp.outputStream().use { work.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            if (work !== scaled) work.recycle()
+            if (scaled !== src) scaled.recycle()
+            src.recycle()
+
+            keepPreview(module, name, tmp)
+            ShellUtils.fastCmd(
+                getRootShell(),
+                "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
+                    "chmod 644 '${dirOf(module)}/$name' && chmod 755 '$ROOT'"
+            )
+            tmp.delete()
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadImage(module: String, name: String): android.graphics.Bitmap? =        withContext(Dispatchers.IO) {
             runCatching {
                 val local = previewFile(module, name)
                 if (local.isFile) {
