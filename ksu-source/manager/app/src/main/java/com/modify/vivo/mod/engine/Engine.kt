@@ -526,10 +526,8 @@ object Engine {
             listOf(400L, 1200L).forEach { delay ->
                 runCatching {
                     root.postDelayed({
-                        Guard.protect {
-                            makeSmsInputBarTransparent(activity)
-                            clearSmsBottomArea(activity)
-                        }
+                        // 这两个都住在 WindowBg 里，必须限定调用（v112 首次云端编译就是这里报错）
+                        Guard.protect { WindowBg.refreshSmsBottom(activity) }
                     }, delay)
                 }
             }
@@ -1431,6 +1429,12 @@ object WindowBg {
         val id = ViewKit.idName(view) ?: return
         if (!isSmsBottomId(id)) return
         clearBgDeep(view, 2)
+    }
+
+    /** 短信会话页底部一次补齐：输入栏 + 晚 inflate 的功能面板（供 Engine 延迟调用） */
+    fun refreshSmsBottom(activity: Activity) {
+        makeSmsInputBarTransparent(activity)
+        clearSmsBottomArea(activity)
     }
 
     fun makeSmsInputBarTransparent(activity: Activity) {
