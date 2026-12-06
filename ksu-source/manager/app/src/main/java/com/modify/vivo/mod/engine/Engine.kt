@@ -107,23 +107,27 @@ object Engine {
             }
         }
         var lifecycleHooks = 0
-        listOf(
-            "performCreate",
-            "performResume",
-            "performStart",
-            "onResume",
-            "onWindowFocusChanged",
-        ).forEach { name ->
-            lifecycleHooks += Guard.protect {
-                hookAllOverloads(Activity::class.java, name, activityCallback)
-            } ?: 0
+
+        // 直接挂已知可用的签名（v83 验证过），不再用反射批量挂：
+        // performCreate/performResume 在部分 ROM 上是 final/隐藏，findAndHookMethod 挂空后
+        // 会让整批 Hook 看起来“装了但不触发”。
+        fun hookMethod(cls: Class<*>, name: String, vararg params: Class<*>) {
+            val ok = Guard.protect {
+                runCatching {
+                    if (params.isEmpty()) {
+                        XposedHelpers.findAndHookMethod(cls, name, activityCallback)
+                    } else {
+                        XposedHelpers.findAndHookMethod(cls, name, *params, activityCallback)
+                    }
+                }.isSuccess
+            } ?: false
+            if (ok) lifecycleHooks++
         }
+        hookMethod(Activity::class.java, "onCreate", android.os.Bundle::class.java)
+        hookMethod(Activity::class.java, "onResume")
+        hookMethod(Activity::class.java, "onStart")
 
-
-        // 兜底（**总是装**）：Instrumentation 是框架统一入口，
-        // 任何 Activity 的创建/恢复都走这里，不依赖子类有没有调 super。
-        // vivo 的 Settings$XxxActivity 正是「重写了 onResume 却不调 super」的典型，
-        // 只靠 Activity.onResume 会整片二级界面收不到回调。
+        // 兜底：Instrumentation 统一入口（vivo 的 Settings 子类不调 super 也能收到）
         val insCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                 val activity = param.args?.getOrNull(0) as? Activity ?: return
@@ -131,14 +135,27 @@ object Engine {
             }
         }
         Guard.protect {
-            lifecycleHooks += hookAllOverloads(
-                android.app.Instrumentation::class.java, "callActivityOnCreate", insCallback,
-            )
+            val ok = runCatching {
+                XposedHelpers.findAndHookMethod(
+                    android.app.Instrumentation::class.java,
+                    "callActivityOnCreate",
+                    Activity::class.java,
+                    android.os.Bundle::class.java,
+                    insCallback,
+                )
+            }.isSuccess
+            if (ok) lifecycleHooks++
         }
         Guard.protect {
-            lifecycleHooks += hookAllOverloads(
-                android.app.Instrumentation::class.java, "callActivityOnResume", insCallback,
-            )
+            val ok = runCatching {
+                XposedHelpers.findAndHookMethod(
+                    android.app.Instrumentation::class.java,
+                    "callActivityOnResume",
+                    Activity::class.java,
+                    insCallback,
+                )
+            }.isSuccess
+            if (ok) lifecycleHooks++
         }
         ModLog.i("monitors: 生命周期 Hook = $lifecycleHooks 条（$packageName）")
 
