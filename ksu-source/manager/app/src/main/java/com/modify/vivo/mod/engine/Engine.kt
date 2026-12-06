@@ -51,6 +51,41 @@ object Engine {
     private val textCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     private val iconCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     private val alphaCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+    /** 每个进程只打一次「监视器活着」的日志，方便真机排查 */
+    private var aliveLogged = false
+
+    /**
+     * 按方法名把同名重载全部挂上。
+     *
+     * **不要用 XposedBridge.hookAllMethods**：
+     * 本项目编译期用的 Xposed API 桩（libs/xposed-api.jar）里没有这个方法，
+     * 真机调用会抛
+     *   NoSuchMethodError: No static method hookAllMethods(...)LXC_MethodHook$Unhook;
+     * v108 实测：5 条 Activity 生命周期 Hook 全部因此挂空，
+     * 导致页面级替换/窗口背景整条链路失效（看到的现象就是「全都用不了」）。
+     *
+     * 这里改成自己遍历 declaredMethods，再用工程里一直在用的
+     * XposedHelpers.findAndHookMethod 逐个挂，签名不存在就跳过，不影响其他 Hook。
+     */
+    private fun hookAllOverloads(cls: Class<*>, name: String, callback: XC_MethodHook): Int {
+        var hooked = 0
+        val methods = runCatching { cls.declaredMethods }.getOrNull() ?: return 0
+        for (m in methods) {
+            if (m.name != name) continue
+            val mod = m.modifiers
+            if (java.lang.reflect.Modifier.isAbstract(mod)) continue
+            if (java.lang.reflect.Modifier.isStatic(mod)) continue
+            val args = ArrayList<Any?>(m.parameterTypes.size + 1)
+            for (t in m.parameterTypes) args.add(t)
+            args.add(callback)
+            val ok = runCatching {
+                XposedHelpers.findAndHookMethod(cls, name, *args.toTypedArray())
+                true
+            }.getOrDefault(false)
+            if (ok) hooked++
+        }
+        return hooked
+    }
 
     fun installMonitors(classLoader: ClassLoader?) {
         if (monitorsInstalled) return
@@ -61,18 +96,17 @@ object Engine {
         // 两个真机坑：
         //  a) vivo 的 Settings$XxxActivity 重写了 onResume 且不调 super，
         //     只挂 onResume 的话二级界面完全收不到回调；
-        //  b) Android 16/17 上 Activity.performResume() 的签名变了
-        //     （实测 findAndHookMethod("performResume") 报 NoSuchMethodError），
-        //     用固定签名挂会直接挂空。
+        //  b) Android 16/17 上 performResume 的签名变了，写死签名会挂空。
         //
-        // 所以这里改用 XposedBridge.hookAllMethods：按方法名把所有重载都挂上，
-        // 找不到也不抛异常，任何版本都能挂到能挂的那几条。
+        // 所以按方法名把所有重载都挂（见 hookAllOverloads），
+        // 找不到就跳过，绝不因为一条挂不上把整批 Hook 拖死。
         val activityCallback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                 val activity = param.thisObject as? Activity ?: return
                 Guard.protect { onActivityReady(activity) }
             }
         }
+        var lifecycleHooks = 0
         listOf(
             "performCreate",
             "performResume",
@@ -80,12 +114,33 @@ object Engine {
             "onResume",
             "onWindowFocusChanged",
         ).forEach { name ->
-            Guard.protect {
-                de.robv.android.xposed.XposedBridge.hookAllMethods(
-                    Activity::class.java, name, activityCallback,
-                )
+            lifecycleHooks += Guard.protect {
+                hookAllOverloads(Activity::class.java, name, activityCallback)
+            } ?: 0
+        }
+
+
+        // 兜底（**总是装**）：Instrumentation 是框架统一入口，
+        // 任何 Activity 的创建/恢复都走这里，不依赖子类有没有调 super。
+        // vivo 的 Settings$XxxActivity 正是「重写了 onResume 却不调 super」的典型，
+        // 只靠 Activity.onResume 会整片二级界面收不到回调。
+        val insCallback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                val activity = param.args?.getOrNull(0) as? Activity ?: return
+                Guard.protect { onActivityReady(activity) }
             }
         }
+        Guard.protect {
+            lifecycleHooks += hookAllOverloads(
+                android.app.Instrumentation::class.java, "callActivityOnCreate", insCallback,
+            )
+        }
+        Guard.protect {
+            lifecycleHooks += hookAllOverloads(
+                android.app.Instrumentation::class.java, "callActivityOnResume", insCallback,
+            )
+        }
+        ModLog.i("monitors: 生命周期 Hook = $lifecycleHooks 条（$packageName）")
 
         // 2) View attach：新出现的控件
         val attachCallback = object : XC_MethodHook() {
@@ -359,13 +414,9 @@ object Engine {
                 if (param.result == true) param.result = false
             }
         }
-        // Window.isSecure 在 Android 16/17 上签名变了，用固定签名挂会抛
-        // NoSuchMethodError（真机日志可见），改用 hookAllMethods 按名字挂全部重载。
-        Guard.protect {
-            de.robv.android.xposed.XposedBridge.hookAllMethods(
-                android.view.Window::class.java, "isSecure", isSecureCallback,
-            )
-        }
+        // Window.isSecure 在 Android 16/17 上签名变了，写死签名会抛 NoSuchMethodError
+        // （真机日志可见）。这里按名字把所有重载都挂，挂不上就跳过。
+        Guard.protect { hookAllOverloads(android.view.Window::class.java, "isSecure", isSecureCallback) }
         ModLog.i("noshot: app hooks installed")
     }
 
@@ -454,7 +505,12 @@ object Engine {
     }
 
     private fun onView(view: View) {
-        RedDotHooks.onView(view)
+        // 每个进程只打一次，用来确认「监视器到底有没有活着」
+        if (!aliveLogged) {
+            aliveLogged = true
+            ModLog.i("onView alive: $packageName / ${view.javaClass.name}")
+        }
+        Guard.protect { RedDotHooks.onView(view) }
 
         // 短信：底部输入栏、加号、功能面板——一挂上来就清背景（晚 inflate 的也能接住）
         if (packageName == "com.android.mms") Guard.protect { WindowBg.clearSmsBottomFor(view) }
@@ -469,25 +525,30 @@ object Engine {
 
         when (view) {
             is TextView -> {
-                UpdateFakeState.restoreText(view)
-                val text = view.text
-                if (text != null) {
-                    replaceText(view, text)?.let { setTvText(view, it) }
-                    applyDeviceName(view)
-                    applyTextAlpha(view)
-                    applyAlpha(view)
-                }
-            }
-            is ImageView -> {
-                if (packageName == "com.android.settings" && hideLogoEnabled()) {
-                    val lid = ViewKit.idName(view)?.lowercase().orEmpty()
-                    // 只隐藏品牌 logo，不要碰顶部图片（iv_origin / banner / product_model）
-                    if (lid in BRAND_LOGO_IDS) {
-                        Guard.protect { view.visibility = View.GONE }
+                Guard.protect {
+                    UpdateFakeState.restoreText(view)
+                    val text = view.text
+                    if (text != null) {
+                        // 文本替换单独包一层：它挂了也不能影响透明度等其他处理
+                        Guard.protect { replaceText(view, text)?.let { setTvText(view, it) } }
+                        Guard.protect { applyDeviceName(view) }
+                        Guard.protect { applyTextAlpha(view) }
                     }
                 }
-                if (view.id != View.NO_ID) replaceIcon(view, view.id)
-                applyAvatar(view)
+                applyAlpha(view)
+            }
+            is ImageView -> {
+                Guard.protect {
+                    if (packageName == "com.android.settings" && hideLogoEnabled()) {
+                        val lid = ViewKit.idName(view)?.lowercase().orEmpty()
+                        // 只隐藏品牌 logo，不要碰顶部图片（iv_origin / banner / product_model）
+                        if (lid in BRAND_LOGO_IDS) {
+                            view.visibility = View.GONE
+                        }
+                    }
+                    if (view.id != View.NO_ID) replaceIcon(view, view.id)
+                    applyAvatar(view)
+                }
                 applyAlpha(view)
             }
             else -> {
@@ -495,7 +556,7 @@ object Engine {
                 applyAlpha(view)
             }
         }
-        Probe.logView(view)
+        Guard.protect { Probe.logView(view) }
     }
 
     /** 游戏侧边栏：左侧 left.png，右侧 right.png，兜底 bg.png */
@@ -972,7 +1033,10 @@ object Guard {
 
     fun <T> protect(block: () -> T): T? {
         val d = depth.get()
-        if (d > 8) return null
+        if (d > 12) {
+            ModLog.e("Guard 深度超限，已跳过本次替换")
+            return null
+        }
         depth.set(d + 1)
         return try {
             block()
