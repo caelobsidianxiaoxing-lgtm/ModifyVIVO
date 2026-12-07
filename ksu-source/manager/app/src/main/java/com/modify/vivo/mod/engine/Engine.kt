@@ -502,6 +502,18 @@ object Engine {
     /** 同一个 Activity 的重复回调节流（performCreate/performResume/onResume 会连来好几条） */
     private val lastActivityPass = java.util.WeakHashMap<Activity, Long>()
 
+    /** 已经打过日志的「包名/Activity 类名」，避免每个页面刷屏 */
+    private val loggedRange = java.util.HashSet<String>()
+
+    private fun logRangeOnce(activity: Activity) {
+        val key = activity.packageName + "/" + activity.javaClass.name
+        if (!loggedRange.add(key)) return
+        val range = runCatching { WindowBg.rangeKeyFor(activity) }.getOrNull() ?: "?"
+        val allow = runCatching { WindowBg.allowFor(activity) }.getOrDefault(false)
+        val ranges = ModFiles.readList("background", "ranges.txt")
+        ModLog.i("activity: $key / range=$range / allow=$allow / ranges=$ranges")
+    }
+
     /**
      * 一个 Activity 就绪：套窗口背景 + 全量扫一遍控件。
      *
@@ -514,11 +526,26 @@ object Engine {
         if (now - last < 150L) return
         lastActivityPass[activity] = now
 
+        // 每个 Activity 类打一次：界面归类 + 放行结果 + 当前 ranges.txt，
+        // 「背景没换」到底是 ranges 没开、白名单拦了，还是内容层盖住了，一看就知道
+        logRangeOnce(activity)
+
         if (windowBgEnabled) WindowBg.apply(activity)
 
         val root = activity.window?.decorView ?: return
         ViewKit.walk(root).forEach { onView(it) }
         Probe.logActivity(activity)
+
+        // 设置的 dashboard 是异步 inflate 的，resume 那一刻列表还是空的：
+        // 600ms 后补扫一次，晚出来的行图标/文字才吃得到配置。
+        // AlphaKit.apply / 文本替换都是幂等的（wrapped、Originals 有判重），重复扫不会叠加。
+        if (activity.packageName == "com.android.settings") {
+            runCatching {
+                root.postDelayed({
+                    Guard.protect { ViewKit.walk(root).forEach { onView(it) } }
+                }, 600L)
+            }
+        }
 
         // 短信会话页：输入栏 / 加号 / 功能面板都是后 inflate 的，
         // onResume 扫一次必然漏，这里在页面就绪后再补两次。
@@ -1290,6 +1317,9 @@ object WindowBg {
     }
 
     /** background/ranges.txt：按界面类型过滤；文件不存在则全部允许 */
+    /** 只读的界面归类，供 Engine 打诊断日志 */
+    fun rangeKeyFor(activity: Activity): String = rangeKeyOf(activity)
+
     private fun rangeAllowed(activity: Activity): Boolean {
         val list = ModFiles.readList("background", "ranges.txt")
         if (list.isEmpty()) return true
@@ -1474,6 +1504,15 @@ object WindowBg {
      */
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
+
+        // 设置页单独走「按已知容器 id 精确清」：
+        // 它内容层套了好几层不透明底，泛清会把列表卡片一起清掉，
+        // 所以只在白名单里清容器，行 item 一律不碰。
+        if (pkg == "com.android.settings") {
+            clearSettingsContainers(activity)
+            return
+        }
+
         val isMms = pkg == "com.android.mms"
         if (!isMms && pkg != "com.android.contacts" && pkg != "com.android.phone") return
 
@@ -1529,7 +1568,69 @@ object WindowBg {
 
 
 
-    /** 供 ExtraHooks 的 PhoneWindow 拦截复用：白名单 + 覆盖范围都要过 */
+    /**
+     * 设置（OriginOS 设置主页 / 二级页）的内容容器 id。
+     *
+     * 真机 probe 出来的根链：
+     *   android.R.id.content → home_dashboard_rootview → dashboard_container
+     *   → homepage_container → main_content → main_content_scrollable_container
+     *   → vlist_content(RecyclerView)
+     * 上面每一层都带不透明底，窗口背景设上了也会被盖死。
+     * 这里只清「容器」，行 item / 卡片背景原样保留。
+     */
+    private val SETTINGS_CONTAINER_IDS = setOf(
+        "content", "content_frame", "content_parent", "content_layout",
+        "settings_root", "settings_container", "sub_settings_container",
+        "home_dashboard_rootview", "dashboard_container", "homepage_container",
+        "main_content", "main_content_scrollable_container", "vlist_content",
+        "blank_root_view", "root_view",
+    )
+
+    /** 每个 Activity 只记一次「清了几层」，避免刷屏 */
+    private val settingsClearedLogged = java.util.WeakHashMap<Activity, Boolean>()
+
+    private fun clearSettingsContainers(activity: Activity) {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        var cleared = 0
+
+        fun visit(v: View, depth: Int) {
+            if (depth > 8) return
+            if (v !is ViewGroup) return
+            val id = ViewKit.idName(v)?.lowercase()
+            if (id != null && SETTINGS_CONTAINER_IDS.contains(id) &&
+                !AlphaKit.isOurs(v) && v.background != null
+            ) {
+                Guard.protect {
+                    Originals.save(v, "content_bg", v.background)
+                    ExtraHooks.withoutHook { v.background = null }
+                }
+                AlphaKit.markOurs(v)
+                cleared++
+            }
+            for (i in 0 until v.childCount) visit(v.getChildAt(i) ?: continue, depth + 1)
+        }
+
+        Guard.protect { visit(content, 0) }
+
+        if (cleared > 0 && settingsClearedLogged[activity] != true) {
+            settingsClearedLogged[activity] = true
+            ModLog.i("设置内容层已清: $cleared 层 / ${activity.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * 内容层要等 layout 才齐：设置的 dashboard 是异步 inflate 的，
+     * onResume 那一刻 content 下可能还是空的，这里补两次。
+     */
+    private fun scheduleContentClear(activity: Activity) {
+        val root = activity.window?.decorView ?: return
+        for (delay in listOf(300L, 900L)) {
+            runCatching {
+                root.postDelayed({ Guard.protect { clearContentBackground(activity) } }, delay)
+            }
+        }
+    }
+
     /** 供 ExtraHooks 的 PhoneWindow 拦截复用：锁屏 / 白名单 / 覆盖范围都要过 */
     fun allowFor(activity: Activity): Boolean {
         val pkg = activity.packageName
@@ -1638,6 +1739,7 @@ object WindowBg {
             appliedWindowBg[window] = signature
             appliedWindowDrawable[window] = drawable
             clearContentBackground(activity)
+            scheduleContentClear(activity)
             makeSmsInputBarTransparent(activity)
         }
     }
