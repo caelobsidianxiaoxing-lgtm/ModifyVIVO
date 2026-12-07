@@ -134,6 +134,12 @@ private val moduleEntries = listOf(
         title = "电话拨号界面更改",
         summary = "键区与底部底图、圆角",
     ),
+    ModuleEntry(
+        id = "recents",
+        icon = Icons.Filled.Layers,
+        title = "后台任务卡片",
+        summary = "应用名 / 锁图标 / 清除栏 / 圆角 / 层叠",
+    ),
 )
 
 @Composable

@@ -61,6 +61,7 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
             "super_card" -> SuperCardPageContent(moduleId)
             "fingerprint" -> FingerprintPageContent(moduleId)
             "dialpad" -> DialpadPageContent(moduleId)
+            "recents" -> RecentsPageContent(moduleId)
             else -> BackgroundPageContent(moduleId)
         }
     }

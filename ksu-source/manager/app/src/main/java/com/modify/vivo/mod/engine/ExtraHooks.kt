@@ -129,13 +129,18 @@ object ExtraHooks {
 
     private fun replaceBackgroundByViewId(view: View) {
         val rawId = ViewKit.idName(view) ?: return
+        // 模糊层（fake_blur_container / fake_blur_base_image / blur_alpha_view）不是卡片本体，
+        // 贴上去只会把「模糊背景」换掉，卡片本体反而不变 —— 必须跳过。
+        if (rawId.lowercase().contains("blur")) return
         val id = cardAlias(rawId) ?: rawId
         val module = matchedModule(rawId) ?: return
         // 卡片专用素材不要回退到 bg.png，否则卡片会被整窗背景覆盖
-        val file = if (module == "system_card") {
-            AssetLocator.find(module, id)
-        } else {
-            findBgAsset(module, id)
+        // 指纹容器例外：它就一张 bg.png，没得选
+        val file = when {
+            module == "system_card" -> AssetLocator.find(module, id)
+            module == "fingerprint" -> findBgAsset(module, id)
+                ?: AssetLocator.find(module, "bg.png")
+            else -> findBgAsset(module, id)
         } ?: return
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
@@ -162,12 +167,20 @@ object ExtraHooks {
         key: String,
         bitmap: android.graphics.Bitmap,
     ): Drawable {
+        val density = view.resources.displayMetrics.density
         val spread = if (module == "system_card" && isCardA(key)) {
             ModFiles.readInt("system_card", "spread.txt") ?: 0
         } else {
             0
         }
-        if (spread > 0) return SpreadDrawable(view.resources, bitmap, spread)
+        // 卡片统一走 RoundCardDrawable：运行期中心裁切（不变形）+ 圆角 + 可选蔓延。
+        // 卡包三张卡（支付卡 / 相机卡 / 记忆卡）都要圆角，系统卡片 A/B 也一样。
+        val radius = when (module) {
+            "super_card" -> 26f * density
+            "system_card" -> 24f * density
+            else -> 0f
+        }
+        if (radius > 0f || spread > 0) return RoundCardDrawable(bitmap, radius, spread)
         val d = BitmapDrawable(view.resources, bitmap)
         d.setGravity(android.view.Gravity.FILL)
         return d
@@ -182,6 +195,8 @@ object ExtraHooks {
     private fun replaceByResourceName(view: View, resId: Int) {
         val fullName = ViewKit.resName(view, resId) ?: return
         val key = fullName.substringAfterLast('/')
+        // 模糊底图不碰（同一套规则：模糊 ≠ 卡片本体）
+        if (key.lowercase().contains("blur")) return
         val module = matchedModule(key) ?: return
         val file = findBgAsset(module, key) ?: return
         val bitmap = ModImages.load(file) ?: return
@@ -290,12 +305,18 @@ object ExtraHooks {
         }
     }
 
-    /** 头像：只换账号区，避免联系人/其他头像被乱换 */
+    /** 头像：只换账号区**左侧**那一颗 */
     private fun replaceAvatar(iv: ImageView) {
         if (Engine.packageName != "com.android.settings") return
         if (!inAccountArea(iv)) return
         val id = ViewKit.idName(iv)?.lowercase() ?: return
         if (AVATAR_KEYS.none { id.contains(it) }) return
+        // 账号卡里可能有两个圆形头像（左=用户，右=vivo 账号/家庭组图标），
+        // 只认屏幕左半边那个，否则会换错（之前就是换到右边去了）。
+        val dm = iv.resources.displayMetrics
+        val loc = IntArray(2)
+        runCatching { iv.getLocationOnScreen(loc) }
+        if (loc[0] > dm.widthPixels * 0.42f) return
         val file = AssetLocator.find("account", "avatar") ?: return
         val bitmap = ModImages.load(file) ?: return
         BUSY.set(true)
@@ -481,5 +502,111 @@ class SpreadDrawable(
             eraser.shader = null
             canvas.restoreToCount(save)
         }
+    }
+}
+
+/**
+ * 卡片背景 Drawable：**按目标控件尺寸中心裁切 + 圆角 + 可选蔓延**。
+ *
+ * 以前是把裁好比例的 png 直接 FILL 铺上去：卡片真实比例一变就拉伸/切歪。
+ * 这里改成 BitmapShader + Matrix，运行时按控件宽高做 CENTER_CROP，
+ * 所以管理器里那张图无论裁成什么比例都不会变形，卡片 A 的「裁剪比例」问题也就没了。
+ *
+ * @param radius 圆角半径（px），0 = 直角
+ * @param spread 蔓延浓度 0-100（0 = 不蔓延）
+ */
+class RoundCardDrawable(
+    private val bitmap: android.graphics.Bitmap,
+    private val radius: Float,
+    private val spread: Int = 0,
+) : Drawable() {
+
+    private val shader = android.graphics.BitmapShader(
+        bitmap,
+        Shader.TileMode.CLAMP,
+        Shader.TileMode.CLAMP,
+    )
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val eraser = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = android.graphics.RectF()
+    private val path = android.graphics.Path()
+    private val matrix = android.graphics.Matrix()
+
+    init {
+        paint.shader = shader
+    }
+
+    /** 每次尺寸变化重算 CENTER_CROP 矩阵：短边填满、长边居中裁掉 */
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        super.onBoundsChange(bounds)
+        val vw = bounds.width().toFloat()
+        val vh = bounds.height().toFloat()
+        if (vw <= 0f || vh <= 0f || bitmap.width <= 0 || bitmap.height <= 0) return
+        val scale = maxOf(vw / bitmap.width, vh / bitmap.height)
+        val dx = (vw - bitmap.width * scale) / 2f
+        val dy = (vh - bitmap.height * scale) / 2f
+        matrix.reset()
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(dx, dy)
+        shader.setLocalMatrix(matrix)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+        val pct = spread.coerceIn(0, 100)
+
+        if (pct <= 0) {
+            drawCard(canvas)
+            return
+        }
+
+        // 蔓延：先完整画进图层，再用径向 DST_OUT 把外圈擦透明
+        val save = canvas.saveLayerAlpha(rect, 255)
+        try {
+            drawCard(canvas)
+            eraser.reset()
+            eraser.isAntiAlias = true
+            eraser.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            eraser.shader = RadialGradient(
+                rect.centerX(),
+                rect.centerY(),
+                maxOf(rect.width(), rect.height()) * 0.62f,
+                intArrayOf(Color.TRANSPARENT, Color.BLACK),
+                floatArrayOf((0.96f - pct / 100f * 0.58f).coerceIn(0.30f, 0.96f), 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(rect, eraser)
+        } finally {
+            eraser.shader = null
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private fun drawCard(canvas: Canvas) {
+        path.reset()
+        if (radius > 0f) {
+            path.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        } else {
+            path.addRect(rect, android.graphics.Path.Direction.CW)
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+    override fun getOutline(outline: android.graphics.Outline) {
+        val b = bounds
+        if (b.isEmpty) return
+        outline.setRoundRect(b, radius)
     }
 }

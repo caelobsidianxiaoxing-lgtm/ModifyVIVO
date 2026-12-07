@@ -266,6 +266,10 @@ object Engine {
                 View::class.java, "setBackgroundResource", Int::class.javaPrimitiveType, backgroundCallback,
             )
         }
+        // 后台任务卡片：卡片圆角（com.vivo.recents.util.TaskCornerRadius#getRadius）
+        if (packageName == "com.vivo.recents") {
+            Guard.protect { hookRecentsCorner(classLoader) }
+        }
         // 全部装完才置位，中途失败可重试
         monitorsInstalled = true
     }
@@ -279,6 +283,32 @@ object Engine {
         } finally {
             REPLACING.set(false)
         }
+    }
+
+    private var rowSummaryCache: Pair<Long, Map<String, String>>? = null
+
+    /** menu_text/row_summary.txt：一级菜单「行右侧小字」替换，每行 标题原文==>小字 */
+    private fun rowSummaryMap(): Map<String, String> {
+        val mtime = ModFiles.mtime("menu_text", "row_summary.txt")
+        rowSummaryCache?.let { if (it.first == mtime) return it.second }
+        val map = ModFiles.readMap("menu_text", "row_summary.txt")
+        rowSummaryCache = mtime to map
+        return map
+    }
+
+    /**
+     * 一级菜单行右侧小字：按「标题原文」找同一行里的 summary 改掉。
+     *
+     * 必须在替换标题文字之前调用 —— 否则原始标题已经被改掉，查表会查不到。
+     */
+    private fun applyRowSummary(tv: TextView, original: CharSequence) {
+        if (packageName != "com.android.settings") return
+        if (ViewKit.idName(tv) != "title") return
+        val map = rowSummaryMap()
+        if (map.isEmpty()) return
+        val target = map[original.toString().trim()] ?: return
+        val summary = findSummaryView(tv) ?: return
+        if (summary.text?.toString() != target) setTvText(summary, target)
     }
 
     private fun applyDeviceName(tv: TextView) {
@@ -499,20 +529,173 @@ object Engine {
     /** 游戏侧边栏 */
     private fun isGamePkg(): Boolean = packageName.contains("game")
 
+    /** 后台任务卡片（多任务 / Recents），宿主是 com.vivo.recents */
+    private fun isRecentsPkg(): Boolean = packageName == "com.vivo.recents"
+
+    // ------------------------------------------------------------ 后台卡片
+
+    /** recents 目录下 .on 开关的 mtime 缓存：每帧都不 stat 文件 */
+    private val recentsFlagCache = ConcurrentHashMap<String, Pair<Long, Boolean>>()
+
+    private fun recentsOn(name: String): Boolean {
+        val mtime = ModFiles.mtime("recents", name)
+        recentsFlagCache[name]?.let { if (it.first == mtime) return it.second }
+        val on = ModFiles.find("recents", name) != null
+        recentsFlagCache[name] = mtime to on
+        return on
+    }
+
+    /** 卡片上的文字（真机 QuickstepPlugin：item_label / item_title / label / task_description） */
+    private val RECENTS_TEXT_IDS = setOf(
+        "item_label", "item_title", "label", "task_description",
+        "description_title", "descriptivetitle", "card_title",
+    )
+
+    /** 卡片上的应用图标 */
+    private val RECENTS_ICON_IDS = setOf(
+        "icon", "icon_img", "icon_frame", "icon_layout", "icon_group",
+    )
+
+    /** 卡片上的锁图标 */
+    private val RECENTS_LOCK_IDS = setOf("lock", "lock_icon", "locked_icon", "lock_icon_view")
+
+    /**
+     * 后台卡片处理。
+     *
+     * 「清除全部」在真机上没有固定 id（各版本 id 不一样），所以按**文本**命中；
+     * 其余按 id 精确命中。所有开关都走 mtime 缓存，不会每个控件都读一次文件。
+     */
+    private fun applyRecents(view: View) {
+        val id = ViewKit.idName(view)?.lowercase().orEmpty()
+        val cn = view.javaClass.name
+        val text = (view as? TextView)?.text?.toString()?.trim().orEmpty()
+
+        // 1) 隐藏底部「清除全部 / ×」
+        if (recentsOn("hide_clear.on")) {
+            val byText = text.isNotEmpty() && (
+                text.contains("清除") || text.contains("清理") ||
+                    text.contains("全部") || text.contains("全部关闭")
+                )
+            val byId = id.contains("clean") && (id.contains("task") || id.contains("btn"))
+            val byClass = cn.contains("ClearAll", ignoreCase = true)
+            if (byText || byId || byClass) {
+                hideRecents(view)
+                (view.parent as? View)?.let { hideRecents(it) }
+                return
+            }
+        }
+
+        // 2) 卡片应用名（TaskLabelView / item_label / label …）以及名字旁的 ▽
+        if (recentsOn("hide_app_name.on")) {
+            if (view is TextView &&
+                (cn.contains("TaskLabelView") || id in RECENTS_TEXT_IDS)
+            ) {
+                hideRecents(view)
+                return
+            }
+        }
+
+        // 3) 锁图标
+        if (recentsOn("hide_lock.on")) {
+            if (id in RECENTS_LOCK_IDS || cn.contains("LockView")) {
+                hideRecents(view)
+                return
+            }
+        }
+
+        // 4) 扁平层叠：任务卡片去掉阴影高度、恢复不透明
+        if (recentsOn("flat.on") && cn.contains("TaskView")) {
+            Guard.protect {
+                if (view.elevation != 0f) view.elevation = 0f
+                if (view.alpha < 1f) view.alpha = 1f
+            }
+        }
+
+        // 5) 卡片头点击：直接进应用，不再弹锁定/分屏/小窗菜单
+        if (recentsOn("header_click.on")) {
+            Guard.protect { hookRecentsHeader(view) }
+        }
+    }
+
+    /** 已经换过点击监听的卡片头（Weak 表，卡片回收不会泄漏） */
+    private val recentsHeaderHooked = java.util.WeakHashMap<View, Boolean>()
+
+    private fun hookRecentsHeader(view: View) {
+        if (!view.javaClass.name.contains("TaskHeaderView", ignoreCase = true)) return
+        if (recentsHeaderHooked.containsKey(view)) return
+        recentsHeaderHooked[view] = true
+        view.isLongClickable = false
+        view.isClickable = true
+        view.setOnClickListener { launchTaskOf(view) }
+    }
+
+    /** 往上找 TaskView，再调它的 launchTask（兼容多种签名，找不到就退回 performClick） */
+    private fun launchTaskOf(header: View) {
+        val taskView = findTaskViewAncestor(header) ?: return
+        Guard.protect {
+            var launched = false
+            for (m in taskView.javaClass.methods) {
+                if (m.name != "launchTask") continue
+                val args = arrayOfNulls<Any?>(m.parameterTypes.size)
+                for ((i, t) in m.parameterTypes.withIndex()) {
+                    args[i] = when {
+                        t == java.lang.Boolean.TYPE -> java.lang.Boolean.TRUE
+                        t == Int::class.javaPrimitiveType -> 0
+                        else -> null
+                    }
+                }
+                val ok = runCatching { m.invoke(taskView, *args) }.isSuccess
+                if (ok) {
+                    launched = true
+                    break
+                }
+            }
+            if (!launched) taskView.performClick()
+        }
+    }
+
+    private fun findTaskViewAncestor(v: View): View? {
+        var cur: android.view.ViewParent? = v.parent
+        repeat(8) {
+            val p = cur as? View ?: return null
+            if (p.javaClass.name.contains("TaskView")) return p
+            cur = p.parent
+        }
+        return null
+    }
+
+    private fun hideRecents(view: View) {
+        if (view.visibility == View.INVISIBLE) return
+        Guard.protect { view.visibility = View.INVISIBLE }
+    }
+
+    /**
+     * 卡片圆角：hook com.vivo.recents.util.TaskCornerRadius#getRadius。
+     * 真机（QuickstepPlugin）就是靠这个类算卡片圆角，改返回值最干净。
+     */
+    private fun hookRecentsCorner(cl: ClassLoader?) {
+        if (cl == null) return
+        val dp = ModFiles.readInt("recents", "corner_dp.txt") ?: 0
+        if (dp <= 0) return
+        val density = android.content.res.Resources.getSystem().displayMetrics.density
+        val px = (dp * density).toInt().coerceAtLeast(1)
+        val cls = runCatching { XposedHelpers.findClass("com.vivo.recents.util.TaskCornerRadius", cl) }
+            .getOrNull() ?: return
+        val n = Guard.protect {
+            hookAllOverloads(cls, "getRadius", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    when (param.result) {
+                        is Int -> param.result = px
+                        is Float -> param.result = px.toFloat()
+                    }
+                }
+            })
+        } ?: 0
+        ModLog.i("recents: corner hook = $n (${dp}dp/$px px)")
+    }
+
     /** 同一个 Activity 的重复回调节流（performCreate/performResume/onResume 会连来好几条） */
     private val lastActivityPass = java.util.WeakHashMap<Activity, Long>()
-
-    /** 已经打过日志的「包名/Activity 类名」，避免每个页面刷屏 */
-    private val loggedRange = java.util.HashSet<String>()
-
-    private fun logRangeOnce(activity: Activity) {
-        val key = activity.packageName + "/" + activity.javaClass.name
-        if (!loggedRange.add(key)) return
-        val range = runCatching { WindowBg.rangeKeyFor(activity) }.getOrNull() ?: "?"
-        val allow = runCatching { WindowBg.allowFor(activity) }.getOrDefault(false)
-        val ranges = ModFiles.readList("background", "ranges.txt")
-        ModLog.i("activity: $key / range=$range / allow=$allow / ranges=$ranges")
-    }
 
     /**
      * 一个 Activity 就绪：套窗口背景 + 全量扫一遍控件。
@@ -526,26 +709,11 @@ object Engine {
         if (now - last < 150L) return
         lastActivityPass[activity] = now
 
-        // 每个 Activity 类打一次：界面归类 + 放行结果 + 当前 ranges.txt，
-        // 「背景没换」到底是 ranges 没开、白名单拦了，还是内容层盖住了，一看就知道
-        logRangeOnce(activity)
-
         if (windowBgEnabled) WindowBg.apply(activity)
 
         val root = activity.window?.decorView ?: return
         ViewKit.walk(root).forEach { onView(it) }
         Probe.logActivity(activity)
-
-        // 设置的 dashboard 是异步 inflate 的，resume 那一刻列表还是空的：
-        // 600ms 后补扫一次，晚出来的行图标/文字才吃得到配置。
-        // AlphaKit.apply / 文本替换都是幂等的（wrapped、Originals 有判重），重复扫不会叠加。
-        if (activity.packageName == "com.android.settings") {
-            runCatching {
-                root.postDelayed({
-                    Guard.protect { ViewKit.walk(root).forEach { onView(it) } }
-                }, 600L)
-            }
-        }
 
         // 短信会话页：输入栏 / 加号 / 功能面板都是后 inflate 的，
         // onResume 扫一次必然漏，这里在页面就绪后再补两次。
@@ -553,7 +721,7 @@ object Engine {
             listOf(400L, 1200L).forEach { delay ->
                 runCatching {
                     root.postDelayed({
-                        // 这两个都住在 WindowBg 里，必须限定调用（v112 首次云端编译就是这里报错）
+                        // 这两个都住在 object WindowBg 里，必须限定调用（v112 云端编译就报在这）
                         Guard.protect { WindowBg.refreshSmsBottom(activity) }
                     }, delay)
                 }
@@ -571,6 +739,14 @@ object Engine {
 
         // 短信：底部输入栏、加号、功能面板——一挂上来就清背景（晚 inflate 的也能接住）
         if (packageName == "com.android.mms") Guard.protect { WindowBg.clearSmsBottomFor(view) }
+
+        // 联系人 / 拨号：A-Z(#) 索引条自带深色底，attach 时就清（快速滑动重建也接得住）
+        if (packageName == "com.android.contacts" || packageName == "com.android.phone") {
+            Guard.protect { WindowBg.clearIndexBarFor(view) }
+        }
+
+        // 后台任务卡片（多任务）：文字 / 图标 / 锁 / 清除全部 / 卡片底图
+        if (isRecentsPkg()) Guard.protect { applyRecents(view) }
 
         if (isDialpadPkg()) Guard.protect { applyDialpadKey(view) }
         // 卡包：upslide / card / cardstore 里跑，个别机型面板挂在 systemui 进程
@@ -591,6 +767,8 @@ object Engine {
                     UpdateFakeState.restoreText(view)
                     val text = view.text
                     if (text != null) {
+                        // 右侧小字（行 summary）替换：必须用「改标题之前的原文」查表
+                        Guard.protect { applyRowSummary(view, text) }
                         // 文本替换单独包一层：它挂了也不能影响透明度等其他处理
                         Guard.protect { replaceText(view, text)?.let { setTvText(view, it) } }
                         Guard.protect { applyDeviceName(view) }
@@ -779,6 +957,9 @@ object Engine {
 
     private fun applyCardPanel(view: View) {
         val id = ViewKit.idName(view)?.lowercase()
+
+        // 模糊层（fake_blur_container / blur_alpha_view …）不是卡片本体，跳过
+        if (id != null && id.contains("blur")) return
 
         // 1) 先按 id 精确命中
         if (id != null) {
@@ -1227,15 +1408,26 @@ object WindowBg {
         "keyguard", "lockscreen", "bouncer", "notificationpanelfragment",
     )
 
-    /** 真正的生物识别窗口才换指纹背景 */
+    /**
+     * 真正的生物识别窗口才换指纹背景。
+     *
+     * 真机（OriginOS / Android 17）上的窗口类名五花八门，光靠 "finger"/"biometric" 会漏，
+     * 这里把常见的都列上；锁屏另有 KEYGUARD_CLASSES 先排除，所以加上 keyguard 也无妨。
+     */
     private val BIOMETRIC_CLASSES = listOf(
         "finger", "biometric", "confirmdevice", "verify", "udfps",
+        "sidefps", "faceauth", "facedetect", "faceunlock", "authcontainer",
+        "global_auth", "globalauth", "credential", "biometricprompt",
+        "biometricfragment", "sensor_auth", "sensor_authui", "voiceprint",
     )
 
     private fun isKeyguard(cn: String): Boolean = KEYGUARD_CLASSES.any { cn.contains(it) }
 
-    fun isBiometricWindow(cn: String): Boolean =
-        BIOMETRIC_CLASSES.any { cn.contains(it) }
+    fun isBiometricWindow(cn: String): Boolean {
+        // 锁屏本身永远不算生物识别窗口
+        if (isKeyguard(cn)) return false
+        return BIOMETRIC_CLASSES.any { cn.contains(it) }
+    }
 
     /** background/allow.txt 白名单；文件不存在则全部允许 */
     private fun allowPackage(pkg: String): Boolean {
@@ -1317,9 +1509,6 @@ object WindowBg {
     }
 
     /** background/ranges.txt：按界面类型过滤；文件不存在则全部允许 */
-    /** 只读的界面归类，供 Engine 打诊断日志 */
-    fun rangeKeyFor(activity: Activity): String = rangeKeyOf(activity)
-
     private fun rangeAllowed(activity: Activity): Boolean {
         val list = ModFiles.readList("background", "ranges.txt")
         if (list.isEmpty()) return true
@@ -1440,6 +1629,24 @@ object WindowBg {
         AlphaKit.markOurs(view)
     }
 
+    /**
+     * 联系人 / 拨号页的 A-Z（#）快速索引条。
+     *
+     * 它自带一层深色底，压在壁纸上就是一条黑边；而且快速上下滑时会被回收重建，
+     * 所以只在「attach 时按 id 清一次」不够 —— 这里每次都整条清（含子层），
+     * 重建出来的新控件也会各自再清一遍。
+     */
+    private val INDEX_BAR_KEYS = listOf(
+        "index_bar", "indexbar", "index_letter", "letter_bar", "letterbar",
+        "fastscroll", "fast_scroll", "scrollbar", "side_bar", "sidebar", "alphabet",
+    )
+
+    fun clearIndexBarFor(view: View) {
+        val id = ViewKit.idName(view)?.lowercase() ?: return
+        if (INDEX_BAR_KEYS.none { id.contains(it) }) return
+        clearBgDeep(view, 3)
+    }
+
     /** 清自己 + 往下两层（输入框、加号、发送键各自都有底色） */
     private fun clearBgDeep(view: View, depth: Int) {
         if (ViewKit.idName(view)?.lowercase() == SMS_ROOT_ID) return
@@ -1504,17 +1711,17 @@ object WindowBg {
      */
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
-
-        // 设置页单独走「按已知容器 id 精确清」：
-        // 它内容层套了好几层不透明底，泛清会把列表卡片一起清掉，
-        // 所以只在白名单里清容器，行 item 一律不碰。
-        if (pkg == "com.android.settings") {
-            clearSettingsContainers(activity)
-            return
-        }
-
         val isMms = pkg == "com.android.mms"
-        if (!isMms && pkg != "com.android.contacts" && pkg != "com.android.phone") return
+        // 设置各二级页的宿主包并不统一（实测「通知与状态栏」是
+        // com.vivo.systemuiplugin.StatusbarSettingActivity，「系统升级」是 com.bbk.updater，
+        // 游戏魔盒/钱包/蓝心智能又各是别的包），所以这里不能只认 com.android.settings：
+        // 凡是能套窗口背景的包，都清「整页级」容器（下面有 ≥80%宽 / ≥55%高 的阈值兜着，
+        // 分组卡片不会被误清）。
+        val isSettingsLike = !isMms &&
+            pkg != "com.android.systemui" &&
+            !pkg.contains("launcher") &&
+            !pkg.contains("recents")
+        if (!isMms && !isSettingsLike && pkg != "com.android.contacts" && pkg != "com.android.phone") return
 
         // 短信只在「列表页」清；会话页（compose/conversation）不动，否则聊天区一起透明
         if (isMms) {
@@ -1525,6 +1732,7 @@ object WindowBg {
         }
 
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val dm = activity.resources.displayMetrics
 
         fun clearOne(v: View) {
             val id = ViewKit.idName(v)?.lowercase().orEmpty()
@@ -1533,6 +1741,13 @@ object WindowBg {
             // 我们自己贴上去的素材（拨号键区图、卡片图）不能清
             if (AlphaKit.isOurs(v)) return
             if (v.background == null) return
+            // 设置类页面：只清「整页级」容器（≥80% 宽、≥55% 高）。
+            // 阈值必须够大：分组卡片（例如「蓝心智能…钱包与支付」一屏占 60% 高）
+            // 一旦被清掉就会丢圆角，看着就成了「上面直角下面圆角」。
+            if (isSettingsLike) {
+                if (v.width < dm.widthPixels * 0.80f) return
+                if (v.height < dm.heightPixels * 0.55f) return
+            }
             Guard.protect {
                 Originals.save(v, "content_bg", v.background)
                 ExtraHooks.withoutHook { v.background = null }
@@ -1544,7 +1759,9 @@ object WindowBg {
             for (i in 0 until content.childCount) {
                 val root = content.getChildAt(i) ?: continue
                 clearOne(root)
-                if (root is ViewGroup) {
+                // 设置类页面只清「content 的直接子层」：再往下就是分组卡片，
+                // 清了文字会直接浮在壁纸上（关于手机页实测过，完全没法看）。
+                if (root is ViewGroup && !isSettingsLike) {
                     for (j in 0 until root.childCount) {
                         val child = root.getChildAt(j) ?: continue
                         clearOne(child)
@@ -1568,74 +1785,15 @@ object WindowBg {
 
 
 
-    /**
-     * 设置（OriginOS 设置主页 / 二级页）的内容容器 id。
-     *
-     * 真机 probe 出来的根链：
-     *   android.R.id.content → home_dashboard_rootview → dashboard_container
-     *   → homepage_container → main_content → main_content_scrollable_container
-     *   → vlist_content(RecyclerView)
-     * 上面每一层都带不透明底，窗口背景设上了也会被盖死。
-     * 这里只清「容器」，行 item / 卡片背景原样保留。
-     */
-    private val SETTINGS_CONTAINER_IDS = setOf(
-        "content", "content_frame", "content_parent", "content_layout",
-        "settings_root", "settings_container", "sub_settings_container",
-        "home_dashboard_rootview", "dashboard_container", "homepage_container",
-        "main_content", "main_content_scrollable_container", "vlist_content",
-        "blank_root_view", "root_view",
-    )
-
-    /** 每个 Activity 只记一次「清了几层」，避免刷屏 */
-    private val settingsClearedLogged = java.util.WeakHashMap<Activity, Boolean>()
-
-    private fun clearSettingsContainers(activity: Activity) {
-        val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-        var cleared = 0
-
-        fun visit(v: View, depth: Int) {
-            if (depth > 8) return
-            if (v !is ViewGroup) return
-            val id = ViewKit.idName(v)?.lowercase()
-            if (id != null && SETTINGS_CONTAINER_IDS.contains(id) &&
-                !AlphaKit.isOurs(v) && v.background != null
-            ) {
-                Guard.protect {
-                    Originals.save(v, "content_bg", v.background)
-                    ExtraHooks.withoutHook { v.background = null }
-                }
-                AlphaKit.markOurs(v)
-                cleared++
-            }
-            for (i in 0 until v.childCount) visit(v.getChildAt(i) ?: continue, depth + 1)
-        }
-
-        Guard.protect { visit(content, 0) }
-
-        if (cleared > 0 && settingsClearedLogged[activity] != true) {
-            settingsClearedLogged[activity] = true
-            ModLog.i("设置内容层已清: $cleared 层 / ${activity.javaClass.simpleName}")
-        }
-    }
-
-    /**
-     * 内容层要等 layout 才齐：设置的 dashboard 是异步 inflate 的，
-     * onResume 那一刻 content 下可能还是空的，这里补两次。
-     */
-    private fun scheduleContentClear(activity: Activity) {
-        val root = activity.window?.decorView ?: return
-        for (delay in listOf(300L, 900L)) {
-            runCatching {
-                root.postDelayed({ Guard.protect { clearContentBackground(activity) } }, delay)
-            }
-        }
-    }
-
+    /** 供 ExtraHooks 的 PhoneWindow 拦截复用：白名单 + 覆盖范围都要过 */
     /** 供 ExtraHooks 的 PhoneWindow 拦截复用：锁屏 / 白名单 / 覆盖范围都要过 */
     fun allowFor(activity: Activity): Boolean {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return false
         if (pkg.contains("pay")) return false
+        // 多任务页不套背景：它按深色底画白字（卡片文字 / 清除全部），
+        // 换成亮色壁纸就直接「看不见」了 —— 实测丢字就这原因
+        if (pkg.contains("recents")) return false
 
         // 锁屏一律不碰，否则面部/指纹那一块也会被换掉
         if (isKeyguard(activity.javaClass.name.lowercase())) return false
@@ -1674,6 +1832,9 @@ object WindowBg {
         val pkg = activity.packageName
         if (pkg == "android" || pkg == "com.modify.vivo") return
         if (pkg.contains("pay")) return
+        // 多任务页（com.vivo.recents）不套窗口背景：
+        // 它的卡片文字、清除全部按钮是按深色底画的白字，套上亮色壁纸就直接看不见了。
+        if (pkg.contains("recents")) return
 
         val cn = activity.javaClass.name.lowercase()
 
@@ -1739,7 +1900,6 @@ object WindowBg {
             appliedWindowBg[window] = signature
             appliedWindowDrawable[window] = drawable
             clearContentBackground(activity)
-            scheduleContentClear(activity)
             makeSmsInputBarTransparent(activity)
         }
     }

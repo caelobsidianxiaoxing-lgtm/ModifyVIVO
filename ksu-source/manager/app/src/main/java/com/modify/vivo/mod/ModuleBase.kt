@@ -57,6 +57,7 @@ object ModuleRegistry {
             com.modify.vivo.mod.modules.NoShotModule,
             com.modify.vivo.mod.modules.UpdateFakeModule,
             com.modify.vivo.mod.modules.StatusTextModule,
+            com.modify.vivo.mod.modules.RecentsModule,
         )
     }
 

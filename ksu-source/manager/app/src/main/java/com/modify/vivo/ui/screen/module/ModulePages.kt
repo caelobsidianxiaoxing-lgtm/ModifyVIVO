@@ -410,17 +410,24 @@ fun MenuTextPageContent(moduleId: String) {
     var opacity by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "text_opacity", 100f)) }
 
     val overrides = remember { mutableStateMapOf<String, String>() }
+    val summaryOverrides = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(moduleId) {
         overrides.clear()
         UiPrefs.str(moduleId, "menu_map").lineSequence().forEach { line ->
             val idx = line.indexOf("==>")
             if (idx > 0) overrides[line.substring(0, idx)] = line.substring(idx + 3)
         }
+        summaryOverrides.clear()
+        UiPrefs.str(moduleId, "summary_map").lineSequence().forEach { line ->
+            val idx = line.indexOf("==>")
+            if (idx > 0) summaryOverrides[line.substring(0, idx)] = line.substring(idx + 3)
+        }
     }
 
     var editingKey by remember { mutableStateOf<String?>(null) }
     var editOrigin by remember { mutableStateOf("") }
     var editValue by remember { mutableStateOf("") }
+    var editSummary by remember { mutableStateOf("") }
     var originLocked by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -436,16 +443,21 @@ fun MenuTextPageContent(moduleId: String) {
             modHeader(group)
             items.forEach { (original, note) ->
                 val current = overrides[original].orEmpty()
+                val currentSummary = summaryOverrides[original].orEmpty()
                 modActionRow(
                     title = original,
-                    summary = when {
-                        current.isNotEmpty() -> "→ $current"
-                        note.isNotEmpty() -> note
-                        else -> "未修改"
+                    summary = buildString {
+                        append(if (current.isNotEmpty()) "→ $current" else "未修改")
+                        if (currentSummary.isNotEmpty()) append(" · 小字→$currentSummary")
+                        if (current.isEmpty() && note.isNotEmpty()) append("（$note）")
                     },
                     onClick = {
+                        // 默认条目：原文固定，不许改（原来这里没锁，才让你又填一遍「飞行模式」）
                         editingKey = original
+                        editOrigin = original
                         editValue = current
+                        editSummary = currentSummary
+                        originLocked = true
                     },
                 )
             }
@@ -478,6 +490,7 @@ fun MenuTextPageContent(moduleId: String) {
                     editingKey = origin
                     editOrigin = origin
                     editValue = target
+                    editSummary = summaryOverrides[origin].orEmpty()
                     originLocked = true
                 },
             )
@@ -486,6 +499,7 @@ fun MenuTextPageContent(moduleId: String) {
             editingKey = ""
             editOrigin = ""
             editValue = ""
+            editSummary = ""
             originLocked = false
         })
 
@@ -504,26 +518,38 @@ fun MenuTextPageContent(moduleId: String) {
                     "menu_map",
                     overrides.entries.joinToString("\n") { "${it.key}==>${it.value}" },
                 )
+                UiPrefs.put(
+                    moduleId,
+                    "summary_map",
+                    summaryOverrides.entries.joinToString("\n") { "${it.key}==>${it.value}" },
+                )
                 UiPrefs.put(moduleId, "top_title", topTitle)
                 UiPrefs.put(moduleId, "search_hint", searchHint)
                 UiPrefs.put(moduleId, "text_opacity", opacity)
                 scope.launch {
                     ModConfigRepo.write(moduleId, "texts.txt", lines.joinToString("\n"))
+                    ModConfigRepo.write(
+                        moduleId, "row_summary.txt",
+                        summaryOverrides.entries.joinToString("\n") { "${it.key}==>${it.value}" },
+                    )
                     ModConfigRepo.write(moduleId, "text_alpha.txt", opacity.toInt().toString())
                 }
                 status = "已应用：重启设置后生效"
             },
             onReset = {
                 overrides.clear()
+                summaryOverrides.clear()
                 topTitle = "设置"
                 searchHint = "搜索设置项"
                 opacity = 100f
                 UiPrefs.put(moduleId, "menu_map", "")
+                UiPrefs.put(moduleId, "summary_map", "")
                 UiPrefs.put(moduleId, "top_title", "设置")
                 UiPrefs.put(moduleId, "search_hint", "搜索设置项")
                 UiPrefs.put(moduleId, "text_opacity", 100f)
                 scope.launch {
                     ModConfigRepo.write(moduleId, "texts.txt", "")
+                    ModConfigRepo.write(moduleId, "row_summary.txt", "")
                     ModConfigRepo.write(moduleId, "text_alpha.txt", "100")
                 }
                 status = "已全部恢复"
@@ -561,22 +587,44 @@ fun MenuTextPageContent(moduleId: String) {
             title = { Text(if (key.isBlank()) "添加条目" else "修改「$key」") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 深色模式必须显式给输入框配色：Miuix 风格下没有 MaterialTheme，
+                    // 默认会回落成「白底」，就是你说的那个白框。
+                    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = scheme.onSurface,
+                        unfocusedTextColor = scheme.onSurface,
+                        focusedContainerColor = scheme.surface,
+                        unfocusedContainerColor = scheme.surface,
+                        focusedLabelColor = scheme.primary,
+                        unfocusedLabelColor = scheme.onSurfaceVariant,
+                        cursorColor = scheme.primary,
+                    )
                     if (originLocked) {
-                        Text("原文：$editOrigin", fontWeight = FontWeight.Medium)
+                        Text("原文：$editOrigin（固定，不能改）", fontWeight = FontWeight.Medium)
                     } else {
                         OutlinedTextField(
                             value = editOrigin,
                             onValueChange = { editOrigin = it },
                             label = { Text("设置里的原文（准确文本）") },
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     OutlinedTextField(
                         value = editValue,
                         onValueChange = { editValue = it },
-                        label = { Text("改成（留空=删除该条）") },
+                        label = { Text("主标题改成（留空=不改）") },
+                        colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (originLocked) {
+                        OutlinedTextField(
+                            value = editSummary,
+                            onValueChange = { editSummary = it },
+                            label = { Text("右侧小字改成（留空=不改）") },
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -585,6 +633,8 @@ fun MenuTextPageContent(moduleId: String) {
                     if (origin.isNotEmpty()) {
                         if (editValue.isBlank()) overrides.remove(origin)
                         else overrides[origin] = editValue.trim()
+                        if (editSummary.isBlank()) summaryOverrides.remove(origin)
+                        else summaryOverrides[origin] = editSummary.trim()
                     }
                     editingKey = null
                 }) { Text("确定") }
@@ -1311,6 +1361,142 @@ fun StatusTextPageContent(moduleId: String) {
                 }) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { editingKey = null }) { Text("取消") } },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 后台任务卡片
+
+/**
+ * 后台任务卡片（多任务）。
+ *
+ * 真机实现位置（反编译 com.eta.iosrecents 得到的类名，vivo QuickstepPlugin）：
+ *   com.vivo.recents.views.TaskView / TaskHeaderView / TaskLabelView / TaskThumbnailView
+ *   com.vivo.recents.util.TaskCornerRadius#getRadius        卡片圆角
+ *   com.vivo.recents.recents.layoutalg.TaskStackLayoutAlgorithm   层叠
+ *   字段 mCleanTaskContainer / mCleanTasksBtn                底部「清除全部」
+ */
+@Composable
+fun RecentsPageContent(moduleId: String) {
+    val scope = rememberCoroutineScope()
+    var hideAppName by remember { mutableStateOf(UiPrefs.bool(moduleId, "hide_app_name", false)) }
+    var hideLock by remember { mutableStateOf(UiPrefs.bool(moduleId, "hide_lock", false)) }
+    var hideClear by remember { mutableStateOf(UiPrefs.bool(moduleId, "hide_clear", false)) }
+    var bigCorner by remember { mutableStateOf(UiPrefs.bool(moduleId, "big_corner", false)) }
+    var cornerDp by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "corner_dp", 28f)) }
+    var flat by remember { mutableStateOf(UiPrefs.bool(moduleId, "flat", false)) }
+    var headerClick by remember { mutableStateOf(UiPrefs.bool(moduleId, "header_click", false)) }
+    var status by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        modNote("后台任务卡片：改完重新上滑一次后台生效，不用重启手机。")
+
+        modSwitchRow(
+            title = "隐藏应用名",
+            summary = "去掉卡片上的应用名和名字旁的 ▽",
+            checked = hideAppName,
+        ) {
+            hideAppName = it
+            UiPrefs.put(moduleId, "hide_app_name", it)
+        }
+
+        modSwitchRow(
+            title = "隐藏锁图标",
+            summary = "去掉卡片上的小锁头",
+            checked = hideLock,
+        ) {
+            hideLock = it
+            UiPrefs.put(moduleId, "hide_lock", it)
+        }
+
+        modSwitchRow(
+            title = "隐藏清除栏",
+            summary = "去掉多任务底部的「清除全部 / ×」",
+            checked = hideClear,
+        ) {
+            hideClear = it
+            UiPrefs.put(moduleId, "hide_clear", it)
+        }
+
+        modSwitchRow(
+            title = "卡片大圆角",
+            summary = "圆角加大到 iOS 风格（hook TaskCornerRadius）",
+            checked = bigCorner,
+        ) {
+            bigCorner = it
+            UiPrefs.put(moduleId, "big_corner", it)
+        }
+
+        if (bigCorner) {
+            modSliderRow(
+                title = "圆角半径",
+                summary = "${cornerDp.toInt()} dp",
+                value = cornerDp,
+                range = 8f..48f,
+                onValueChange = { cornerDp = it },
+                onValueChangeFinished = { UiPrefs.put(moduleId, "corner_dp", cornerDp) },
+            )
+        }
+
+        modSwitchRow(
+            title = "扁平层叠",
+            summary = "邻卡同尺寸、不变暗、无阴影高度",
+            checked = flat,
+        ) {
+            flat = it
+            UiPrefs.put(moduleId, "flat", it)
+        }
+
+        modSwitchRow(
+            title = "关卡片头点击",
+            summary = "点图标/名字区不再弹锁定·分屏·小窗菜单，点卡片头直接进应用",
+            checked = headerClick,
+        ) {
+            headerClick = it
+            UiPrefs.put(moduleId, "header_click", it)
+        }
+
+        if (status.isNotEmpty()) modNote(status)
+
+        modApplyBar(
+            restartPackages = listOf("com.vivo.recents"),
+            onApply = {
+                scope.launch {
+                    if (hideAppName) ModConfigRepo.write(moduleId, "hide_app_name.on", "1")
+                    else ModConfigRepo.delete(moduleId, "hide_app_name.on")
+                    if (hideLock) ModConfigRepo.write(moduleId, "hide_lock.on", "1")
+                    else ModConfigRepo.delete(moduleId, "hide_lock.on")
+                    if (hideClear) ModConfigRepo.write(moduleId, "hide_clear.on", "1")
+                    else ModConfigRepo.delete(moduleId, "hide_clear.on")
+                    if (flat) ModConfigRepo.write(moduleId, "flat.on", "1")
+                    else ModConfigRepo.delete(moduleId, "flat.on")
+                    if (headerClick) ModConfigRepo.write(moduleId, "header_click.on", "1")
+                    else ModConfigRepo.delete(moduleId, "header_click.on")
+                    ModConfigRepo.write(
+                        moduleId, "corner_dp.txt",
+                        if (bigCorner) cornerDp.toInt().toString() else "0",
+                    )
+                }
+                status = "已应用：重新上滑后台生效"
+            },
+            onReset = {
+                hideAppName = false; hideLock = false; hideClear = false
+                bigCorner = false; flat = false; headerClick = false; cornerDp = 28f
+                listOf("hide_app_name", "hide_lock", "hide_clear", "big_corner", "flat", "header_click").forEach {
+                    UiPrefs.put(moduleId, it, false)
+                }
+                UiPrefs.put(moduleId, "corner_dp", 28f)
+                scope.launch {
+                    listOf(
+                        "hide_app_name.on", "hide_lock.on", "hide_clear.on",
+                        "flat.on", "header_click.on",
+                    ).forEach {
+                        ModConfigRepo.delete(moduleId, it)
+                    }
+                    ModConfigRepo.write(moduleId, "corner_dp.txt", "0")
+                }
+                status = "已恢复默认"
+            },
         )
     }
 }

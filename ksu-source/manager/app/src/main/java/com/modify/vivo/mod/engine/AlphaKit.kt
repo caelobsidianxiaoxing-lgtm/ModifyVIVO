@@ -331,6 +331,23 @@ class AlphaWrapDrawable internal constructor(
         inner.jumpToCurrentState()
     }
 
+    /**
+     * **必须把 outline 透传下去**。
+     *
+     * vivo 的分组卡片是圆角 Drawable，View 的圆角/阴影是靠 background.getOutline() 得到的。
+     * 我们包一层之后如果不透传，View 就拿到空 outline → 圆角变直角，
+     * 而且「包没包上」取决于 attach 时机，所以每次进页面圆角还可能不一样。
+     */
+    override fun getOutline(outline: android.graphics.Outline) {
+        inner.getOutline(outline)
+    }
+
+    override fun getPadding(padding: Rect): Boolean = inner.getPadding(padding)
+
+    override fun getIntrinsicWidth(): Int = inner.intrinsicWidth
+
+    override fun getIntrinsicHeight(): Int = inner.intrinsicHeight
+
     override fun mutate(): Drawable = this
 
     fun innerDrawable(): Drawable = inner

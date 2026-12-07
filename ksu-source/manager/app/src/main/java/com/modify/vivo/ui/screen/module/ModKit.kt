@@ -195,10 +195,22 @@ fun modTextFieldRow(
             }
         }
     } else {
+        // 深色模式下必须显式配色，否则输入框会是白底（在 Miuix 风格里尤其明显）
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedTextColor = if (dark) Color(0xFFEDEDED) else Color(0xFF1A1A1A),
+            unfocusedTextColor = if (dark) Color(0xFFEDEDED) else Color(0xFF1A1A1A),
+            focusedContainerColor = if (dark) Color(0xFF1F1F1F) else Color(0xFFFFFFFF),
+            unfocusedContainerColor = if (dark) Color(0xFF1F1F1F) else Color(0xFFFFFFFF),
+            focusedLabelColor = if (dark) Color(0xFFBDBDBD) else Color(0xFF5A5A5A),
+            unfocusedLabelColor = if (dark) Color(0xFFBDBDBD) else Color(0xFF5A5A5A),
+            cursorColor = if (dark) Color(0xFFE6E6E6) else Color(0xFF2F6FED),
+        )
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(if (placeholder.isNotEmpty()) "$label（$placeholder）" else label) },
+            colors = fieldColors,
             modifier = Modifier.fillMaxWidth(),
         )
     }

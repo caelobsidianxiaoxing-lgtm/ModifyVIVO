@@ -71,5 +71,10 @@ fun specFor(moduleId: String): ModuleSpec = when (moduleId) {
         "拨号键区与底部背景图",
     )
 
+    "recents" -> ModuleSpec(
+        listOf(ConfigSection.SCOPE),
+        "后台任务卡片：应用名 / 锁 / 清除栏 / 圆角 / 层叠",
+    )
+
     else -> ModuleSpec(listOf(ConfigSection.TEXT_MAP, ConfigSection.SCOPE))
 }
