@@ -17,6 +17,8 @@ import com.modify.vivo.mod.FeatureModule
  */
 object RecentsModule : FeatureModule {
     override val id = "recents"
-    override val scopes = setOf("com.vivo.recents")
+    // 真机后台可能跑在 com.vivo.recents（QuickstepPlugin），也可能跑在桌面
+    // com.bbk.launcher2（配置读取日志里一直是它）—— 两个都要挂
+    override val scopes = setOf("com.vivo.recents", "com.bbk.launcher2")
     override val windowBackground = false
 }

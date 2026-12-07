@@ -129,9 +129,10 @@ object ExtraHooks {
 
     private fun replaceBackgroundByViewId(view: View) {
         val rawId = ViewKit.idName(view) ?: return
-        // 模糊层（fake_blur_container / fake_blur_base_image / blur_alpha_view）不是卡片本体，
-        // 贴上去只会把「模糊背景」换掉，卡片本体反而不变 —— 必须跳过。
-        if (rawId.lowercase().contains("blur")) return
+        // 模糊层 / 截图底（fake_blur_container / fake_blur_base_image / blur_alpha_view /
+        // screenShotBgView）不是卡片本体，贴上去只会把「模糊背景」换掉 —— 必须跳过。
+        val lowerRaw = rawId.lowercase()
+        if (lowerRaw.contains("blur") || lowerRaw.contains("screenshot")) return
         val id = cardAlias(rawId) ?: rawId
         val module = matchedModule(rawId) ?: return
         // 卡片专用素材不要回退到 bg.png，否则卡片会被整窗背景覆盖
@@ -195,15 +196,36 @@ object ExtraHooks {
     private fun replaceByResourceName(view: View, resId: Int) {
         val fullName = ViewKit.resName(view, resId) ?: return
         val key = fullName.substringAfterLast('/')
-        // 模糊底图不碰（同一套规则：模糊 ≠ 卡片本体）
-        if (key.lowercase().contains("blur")) return
+        // 模糊底图 / 截图底不碰（同一套规则：模糊 ≠ 卡片本体）
+        val lowerKey = key.lowercase()
+        if (lowerKey.contains("blur") || lowerKey.contains("screenshot")) return
+
+        // 小V记忆卡：vivo 用 drawable bg_memory_card* 画卡面（真机日志里只有这个资源名，
+        // 没有对应 View id），只能从资源名这条路上命中。
+        if (lowerKey.contains("memory_card")) {
+            AssetLocator.find("super_card", "bg_memory_card")?.let { applyFile(view, it) }
+            return
+        }
+
         val module = matchedModule(key) ?: return
         val file = findBgAsset(module, key) ?: return
+        applyFile(view, file)
+    }
+
+    /** 图片贴到控件上：ImageView 换图，其余当背景（都带圆角） */
+    private fun applyFile(view: View, file: java.io.File) {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
+        val radius = 22f * view.resources.displayMetrics.density
         BUSY.set(true)
         try {
-            view.background = buildCardDrawable(view, module, key, bitmap)
+            if (view is ImageView) {
+                view.setImageDrawable(RoundCardDrawable(bitmap, radius))
+                view.scaleType = ImageView.ScaleType.CENTER_CROP
+                view.imageTintList = null
+            } else {
+                view.background = RoundCardDrawable(bitmap, radius)
+            }
         } finally {
             BUSY.set(false)
         }

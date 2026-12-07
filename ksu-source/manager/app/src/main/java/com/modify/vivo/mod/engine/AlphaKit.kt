@@ -121,9 +121,11 @@ object AlphaKit {
         "com.android.settings",
         "com.android.contacts",
         "com.android.phone",
-        "com.android.mms",
         "com.bbk.updater",
         -> true
+        // com.android.mms **故意排除**：
+        // 它会把列表项/卡片背景强转成自家 Drawable 类型，我们包成 AlphaWrapDrawable
+        // 之后就是 ClassCastException —— 点会话直接崩（真机复现过）。
         else -> false
     }
 
@@ -196,6 +198,9 @@ object AlphaKit {
         // attach / setBackground 时控件通常还没 layout，宽高是 0，这里判会全漏。
         val wrapper = AlphaWrapDrawable(background, view, deep, fixedPct)
         ExtraHooks.withoutHook { view.background = wrapper }
+        // 换了 background 必须让 View 重算 outline，
+        // 否则圆角会「时有时无」——滑一下就变直角，重新进页面又好（真机就是这个规律）。
+        runCatching { view.invalidateOutline() }
         wrapped[view] = true
     }
 

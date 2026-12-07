@@ -529,8 +529,15 @@ object Engine {
     /** 游戏侧边栏 */
     private fun isGamePkg(): Boolean = packageName.contains("game")
 
-    /** 后台任务卡片（多任务 / Recents），宿主是 com.vivo.recents */
-    private fun isRecentsPkg(): Boolean = packageName == "com.vivo.recents"
+    /**
+     * 后台任务卡片（多任务 / Recents）。
+     *
+     * 真机后台可能跑在 com.vivo.recents（QuickstepPlugin），也可能跑在桌面进程
+     * com.bbk.launcher2 —— 两个进程都要认，具体处理靠「类名含 Task」过滤，
+     * 桌面本身没有 TaskView，不会误伤。
+     */
+    private fun isRecentsPkg(): Boolean =
+        packageName == "com.vivo.recents" || packageName == "com.bbk.launcher2"
 
     // ------------------------------------------------------------ 后台卡片
 
@@ -948,18 +955,24 @@ object Engine {
     private val CARD_PANEL_IDS = setOf(
         "cardbgview", "cardpanel", "cardpagecontainer", "backgroundview", "img_bg", "backimage",
         "rel_bg", "card_container", "frm_card", "keep_background",
-        "shadow_bg_view", "sidedock_allbox_bg", "screenshotbgview",
+        "shadow_bg_view", "sidedock_allbox_bg",
+        // 注意：screenShotBgView 是「模糊/截图底」，**不能**算面板背景，
+        // 贴上 bg.png 就是「模糊背景被替换」——已从名单里去掉。
     )
 
     /** 支付卡 / 相机卡（精确 id） */
     private val CARD_PAY_IDS = setOf("pay_card", "pay_container")
     private val CARD_CAMERA_IDS = setOf("camera_card", "camera_card_container")
 
+    /** 卡包里「承载卡面图」的 ImageView（真机 com.vivo.card 实测出现过） */
+    private val CARD_IMAGE_IDS = setOf("img_card", "img_bg", "bill_card_view")
+
     private fun applyCardPanel(view: View) {
         val id = ViewKit.idName(view)?.lowercase()
 
-        // 模糊层（fake_blur_container / blur_alpha_view …）不是卡片本体，跳过
-        if (id != null && id.contains("blur")) return
+        // 模糊层 / 截图底不是卡片本体，跳过
+        // （fake_blur_container / blur_alpha_view / screenShotBgView …）
+        if (id != null && (id.contains("blur") || id.contains("screenshot"))) return
 
         // 1) 先按 id 精确命中
         if (id != null) {
@@ -971,19 +984,101 @@ object Engine {
                 AssetLocator.find("super_card", "bg_paycard")?.let { setBackground(view, it) }
                 return
             }
+            // 相机卡：CameraCardViewForEdit 是**自绘 View**，贴 background 会被它自己的
+            // onDraw 盖住（实测无效）。所以改成「换它内部的 ImageView」（B 方案：图标/文字保留）。
             if (id in CARD_CAMERA_IDS) {
-                AssetLocator.find("super_card", "bg_camera_card")?.let { setBackground(view, it) }
+                fillCardImage(view, "bg_camera_card")
+                return
+            }
+            // 卡面图 ImageView（img_card / img_bg / bill_card_view）
+            if (id in CARD_IMAGE_IDS && view is ImageView) {
+                val file = AssetLocator.find("super_card", "bg_paycard")
+                    ?: AssetLocator.find("super_card", "bg.png")
+                file?.let { setImageView(view, it) }
                 return
             }
         }
 
-        // 2) 结构兜底：卡包是 WindowManager 悬浮窗，根节点常常没有 id，
-        //    尺寸要等 layout 之后才知道，所以延迟一拍再判。
-        if (view.parent == null && view is ViewGroup) {
+        // 2) 结构兜底：卡包是 WindowManager 悬浮窗，根节点**没有 id** 才处理，
+        //    以前对任何根节点都贴，把底部按钮区也换了。
+        if (id == null && view.parent == null && view is ViewGroup) {
             runCatching {
                 view.postDelayed({ Guard.protect { applyCardRoot(view) } }, 260L)
             }
         }
+    }
+
+    /**
+     * 把卡片内部承载卡面的 ImageView 换成指定素材（保留卡片自己的图标/文字）。
+     * 找不到 ImageView 时退回「贴 background」（自绘 View 这种情况无效，但聊胜于无）。
+     */
+    private fun fillCardImage(root: View, assetName: String) {
+        val file = AssetLocator.find("super_card", assetName) ?: return
+        val target = findInnerImageView(root) ?: run {
+            setBackground(root, file)
+            return
+        }
+        setImageView(target, file)
+    }
+
+    /** 在卡片内部找第一个「有面积」的 ImageView（深度 ≤ 4） */
+    /**
+     * 在卡片内部找「卡面图」ImageView。
+     *
+     * 真机结构（com.vivo.card 实测）：
+     *   card_container > frm_card > { img_card(卡面图), img_logo, img_set, bill_card_view,
+     *                                 rel_card(RoundCornerRelativeLayoutWithSvgPath) > img_bg }
+     * 所以优先按 id 挑 img_card / img_bg / bill_card_view，实在没有才用第一个 ImageView，
+     * 避免把 logo/设置小图标当成卡面换掉。
+     */
+    private fun findInnerImageView(root: View): ImageView? {
+        if (root !is ViewGroup) return null
+        val prefer = listOf("img_card", "img_bg", "bill_card_view")
+        // 先按 id 精确找（卡面图优先）
+        for (name in prefer) {
+            val hit = findById(root, name)
+            if (hit is ImageView) return hit
+        }
+        // 兜底：第一个「有面积」的 ImageView
+        var fallback: ImageView? = null
+        fun walk(v: ViewGroup, depth: Int) {
+            if (depth > 5 || fallback != null) return
+            for (i in 0 until v.childCount) {
+                val c = v.getChildAt(i) ?: continue
+                if (c is ImageView && c.width > 0 && c.height > 0) {
+                    fallback = c
+                    return
+                }
+                if (c is ViewGroup) walk(c, depth + 1)
+            }
+        }
+        walk(root, 0)
+        return fallback
+    }
+
+    /** 按资源 id 名在子树里找控件（深度 ≤ 6） */
+    private fun findById(root: View, idName: String): View? {
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val c = root.getChildAt(i) ?: continue
+                if (ViewKit.idName(c)?.lowercase() == idName) return c
+                if (c is ViewGroup) findById(c, idName)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun setImageView(iv: ImageView, file: java.io.File) {
+        val bitmap = ModImages.load(file) ?: return
+        if (bitmap.width <= 1 || bitmap.height <= 1) return
+        Guard.protect {
+            ExtraHooks.withoutHook {
+                iv.setImageDrawable(RoundCardDrawable(bitmap, 22f * iv.resources.displayMetrics.density))
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.imageTintList = null
+            }
+        }
+        AlphaKit.markOurs(iv)
     }
 
     /** 悬浮窗根节点：占到 55% 屏幕就当卡包面板，套 super_card/bg.png */

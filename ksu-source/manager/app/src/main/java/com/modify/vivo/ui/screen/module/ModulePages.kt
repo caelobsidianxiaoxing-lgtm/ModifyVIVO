@@ -783,7 +783,9 @@ fun SystemCardPageContent(moduleId: String) {
         if (uri != null) scope.launch {
             val okA = if (cropEnabled) {
                 // 蔓延不再烘焙进 png：改成运行期按 spread.txt 画，避免叠加两次
-                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 1166f, spreadPercent = 0)
+                // 真机卡片 A（vv_origin_ocean_card_view）实测约 1241×725 ≈ 1.71:1，
+                // 以前按 1242×1166（1.066）裁，宽度对、高度多裁了一大截 → 看着就是「裁剪不对」。
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 726f, spreadPercent = 0)
             } else {
                 ModConfigRepo.saveImageAs(moduleId, uri, "card_a.png")
             }
@@ -815,8 +817,8 @@ fun SystemCardPageContent(moduleId: String) {
             UiPrefs.put(moduleId, "crop", it)
         }
         modHeader("卡片 A · 关于本机顶部图")
-        modPreview(cardA, 1242f / 1166f)
-        modActionRow("选择图片", "按 1242×1166 居中裁切（贴合关于手机顶部）", { pickerA.launch("image/*") })
+        modPreview(cardA, 1242f / 726f)
+        modActionRow("选择图片", "按 1242×726 居中裁切（真机卡片 A 实际比例 1.71:1）", { pickerA.launch("image/*") })
         modSliderRow(
             title = "蔓延浓度",
             summary = "${spread.toInt()}%",
@@ -991,6 +993,7 @@ fun SuperCardPageContent(moduleId: String) {
     val (panel, reloadPanel) = rememberImage(moduleId, "bg.png")
     val (payCard, reloadPay) = rememberImage(moduleId, "bg_paycard.png")
     val (cameraCard, reloadCamera) = rememberImage(moduleId, "bg_camera_card.png")
+    val (memoryCard, reloadMemory) = rememberImage(moduleId, "bg_memory_card.png")
 
     val pickPanel = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -1008,6 +1011,12 @@ fun SuperCardPageContent(moduleId: String) {
         if (uri != null) scope.launch {
             status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg_camera_card.png")) "相机卡底图已选图" else "保存失败"
             reloadCamera()
+        }
+    }
+    val pickMemory = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            status = if (ModConfigRepo.saveImageAs(moduleId, uri, "bg_memory_card.png")) "记忆卡底图已选图" else "保存失败"
+            reloadMemory()
         }
     }
 
@@ -1039,6 +1048,15 @@ fun SuperCardPageContent(moduleId: String) {
         })
         modActionRow("恢复默认", "删除相机卡底图", {
             scope.launch { ModConfigRepo.delete(moduleId, "bg_camera_card.png"); reloadCamera() }
+        })
+
+        modHeader("小V记忆卡底图")
+        modPreview(memoryCard, 1152f / 1864f)
+        modActionRow(if (memoryCard == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "卡包管理页里的记忆卡（按资源名 bg_memory_card 命中）", {
+            pickMemory.launch("image/*")
+        })
+        modActionRow("恢复默认", "删除记忆卡底图", {
+            scope.launch { ModConfigRepo.delete(moduleId, "bg_memory_card.png"); reloadMemory() }
         })
 
         modApplyBar(
@@ -1123,8 +1141,20 @@ fun ClickAlphaPageContent(moduleId: String) {
 
 // ---------------------------------------------------------------- 游戏侧边栏
 
+/**
+ * 游戏侧边栏：按用户要求先回到「待开发」。
+ * 原来的实现保留在下方的 Legacy 函数里，等要做时把这里换回去即可。
+ */
 @Composable
 fun GameSidebarPageContent(moduleId: String) {
+    ComingSoonPage(
+        title = "游戏侧边栏",
+        subtitle = "侧边栏背景与图标将在这里配置",
+    )
+}
+
+@Composable
+private fun GameSidebarPageContentLegacy(moduleId: String) {
     val scope = rememberCoroutineScope()
     val (left, reloadLeft) = rememberImage(moduleId, "left.png")
     val (right, reloadRight) = rememberImage(moduleId, "right.png")
