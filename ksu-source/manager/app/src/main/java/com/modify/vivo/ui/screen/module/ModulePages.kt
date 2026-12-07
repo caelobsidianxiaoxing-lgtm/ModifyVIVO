@@ -290,12 +290,20 @@ fun BackgroundPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "level2", 30f)
                 UiPrefs.put(moduleId, "win_alpha", 100f)
                 scope.launch {
+                    // 「恢复默认」只把**参数**写回默认，不删背景图。
+                    // 以前这里连 bg.png / ranges.txt / window_alpha.txt 一起删，
+                    // 结果重置完整个模块看起来「什么都没了」（用户真机上真踩到了）。
                     ModConfigRepo.delete(moduleId, "src.png")
-                    ModConfigRepo.delete(moduleId, "bg.png")
-                    ModConfigRepo.delete(moduleId, "alpha.txt")
-                    ModConfigRepo.delete(moduleId, "click_alpha.txt")
-                    ModConfigRepo.delete(moduleId, "ranges.txt")
-                    ModConfigRepo.delete(moduleId, "window_alpha.txt")
+                    ModConfigRepo.write(moduleId, "alpha.txt", "0")
+                    ModConfigRepo.write(moduleId, "window_alpha.txt", "255")
+                    ModConfigRepo.write(moduleId, "click_alpha.txt", "30\n30")
+                    ModConfigRepo.write(
+                        moduleId, "ranges.txt",
+                        listOf(
+                            "settings_home", "settings_sub", "updater", "dialer",
+                            "contacts", "sms_list", "sms_chat", "more_apps",
+                        ).joinToString("\n"),
+                    )
                     reloadSource()
                 }
                 status = "已恢复默认"
@@ -853,14 +861,16 @@ fun SystemCardPageContent(moduleId: String) {
                 status = "已应用，目标应用会自动重启"
             },
             onReset = {
+                // 只重置参数，**不删用户选的图**（以前连 card_a/card_b 一起删，
+                // 用户以为"恢复默认"只是复位滑块，结果图没了）
                 scope.launch {
-                    ModConfigRepo.delete(moduleId, "card_a.png")
-                    ModConfigRepo.delete(moduleId, "card_b.png")
-                    ModConfigRepo.delete(moduleId, "spread.txt")
+                    ModConfigRepo.write(moduleId, "spread.txt", "0")
                 }
+                spread = 0f
+                UiPrefs.put(moduleId, "spread", 0f)
                 reloadA()
                 reloadB()
-                status = "已恢复默认"
+                status = "已恢复默认参数（自定义图保留，可用「恢复原图」单独删）"
             },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -901,11 +911,11 @@ fun FingerprintPageContent(moduleId: String) {
                 radius = 1
                 UiPrefs.put(moduleId, "radius", 1)
                 scope.launch {
+                    // 只复位圆角，不删指纹背景图
                     ModConfigRepo.write(moduleId, "radius.txt", "1")
-                    ModConfigRepo.delete(moduleId, "bg.png")
                 }
                 reload()
-                status = "已恢复默认"
+                status = "已恢复默认参数（背景图保留）"
             },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -971,12 +981,10 @@ fun DialpadPageContent(moduleId: String) {
             },
             onReset = {
                 scope.launch {
+                    // 只复位圆角；键区/底部/背景图保留（要删请用上面的「恢复原图」）
                     ModConfigRepo.write(moduleId, "radius.txt", "0")
-                    ModConfigRepo.delete(moduleId, "keypad.png")
-                    ModConfigRepo.delete(moduleId, "bottom.png")
-                    ModConfigRepo.delete(moduleId, "bg.png")
                 }
-                status = "圆角已重置"
+                status = "圆角已重置（底图保留）"
             },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -1065,15 +1073,12 @@ fun SuperCardPageContent(moduleId: String) {
             restartPackages = listOf("com.vivo.card", "com.vivo.upslide", "com.vivo.cardstore"),
             onApply = { status = "已应用，卡包进程会自动重启" },
             onReset = {
-                scope.launch {
-                    ModConfigRepo.delete(moduleId, "bg.png")
-                    ModConfigRepo.delete(moduleId, "bg_paycard.png")
-                    ModConfigRepo.delete(moduleId, "bg_camera_card.png")
-                    reloadPanel()
-                    reloadPay()
-                    reloadCamera()
-                    status = "已恢复全部默认"
-                }
+                // 不再删用户选的卡面图；只提示去各自的「恢复默认」单独删
+                reloadPanel()
+                reloadPay()
+                reloadCamera()
+                reloadMemory()
+                status = "卡面图已保留；需要删某一张请用那一项的「恢复默认」"
             },
         )
         if (status.isNotEmpty()) modNote(status)

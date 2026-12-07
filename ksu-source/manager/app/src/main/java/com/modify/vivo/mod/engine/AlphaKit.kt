@@ -187,10 +187,22 @@ object AlphaKit {
 
         val deep = isDeep ?: isDeepPage(view.context)
 
-        if (fixedPct < 0) {
+        val pct: Int = if (fixedPct < 0) {
             val lv = levelFor(deep) ?: return
             if (lv >= OPAQUE) return
-        } else if (fixedPct >= OPAQUE) {
+            lv
+        } else {
+            if (fixedPct >= OPAQUE) return
+            fixedPct
+        }
+
+        // **vivo 的 Preference 会直接 (GradientDrawable) getBackground() 强转**，
+        // 我们换成自己的 Drawable 就是 ClassCastException ——
+        // 「声音与振动」页点进去必崩就是这个（VivoRingerModePreference）。
+        // 这类背景不改类型，直接改它自己的 alpha。
+        if (background is android.graphics.drawable.GradientDrawable) {
+            Guard.protect { background.alpha = (pct * 255 / 100).coerceIn(0, 255) }
+            wrapped[view] = true
             return
         }
 
