@@ -59,6 +59,11 @@ import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 private object UiPrefs {
     private val sp by lazy { ksuApp.getSharedPreferences("modifyvivo_ui", Context.MODE_PRIVATE) }
@@ -94,6 +99,126 @@ private fun rememberImage(moduleId: String, name: String): Pair<Bitmap?, () -> U
     }
     LaunchedEffect(moduleId, name) { reload() }
     return bitmap to reload
+}
+
+/**
+ * 改名用的编辑弹窗（基础一级菜单文字 / 修改右侧小字 共用）。
+ *
+ * - Miuix 风格：用 Miuix 自己的 OverlayDialog，底色就是软件的弹窗底色（不是死白）
+ * - Material 风格：AlertDialog，底色取页面的 surfaceContainer
+ * - 原文只作为上面一行小字显示，不能改；需要新增条目时才出现原文输入框
+ */
+@Composable
+private fun modEditDialog(
+    title: String,
+    fixedOrigin: String?,
+    originField: Boolean,
+    origin: String,
+    value: String,
+    onOriginChange: (String) -> Unit,
+    onValueChange: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (LocalUiMode.current == UiMode.Miuix) {
+        OverlayDialog(
+            show = true,
+            onDismissRequest = onDismiss,
+            content = {
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 20.dp, bottom = 8.dp),
+                )
+                if (fixedOrigin != null) {
+                    Text(
+                        text = "原文：$fixedOrigin",
+                        fontSize = 12.sp,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 2.dp),
+                    )
+                }
+                if (originField) {
+                    MiuixTextField(
+                        value = origin,
+                        onValueChange = onOriginChange,
+                        label = "原文（准确文本）",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+                MiuixTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    label = "改成（留空=不改）",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MiuixTextButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiuixTextButton(
+                        text = "确定",
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (fixedOrigin != null) {
+                        Text(
+                            text = "原文：$fixedOrigin",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (originField) {
+                        OutlinedTextField(
+                            value = origin,
+                            onValueChange = onOriginChange,
+                            label = { Text("原文（准确文本）") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        label = { Text("改成（留空=不改）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirm) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text("取消") }
+            },
+        )
+    }
 }
 
 // ---------------------------------------------------------------- 背景自定义
@@ -573,80 +698,24 @@ fun MenuTextPageContent(moduleId: String) {
     }
 
     editingKey?.let { key ->
-        // 跟随系统深色模式：Miuix 主题下没有 MaterialTheme，这里显式套一层配色，避免弹窗死白
-        val dark = androidx.compose.foundation.isSystemInDarkTheme()
-        val scheme = if (dark) {
-            androidx.compose.material3.darkColorScheme(
-                primary = androidx.compose.ui.graphics.Color(0xFFE6E6E6),
-                onPrimary = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
-                background = androidx.compose.ui.graphics.Color(0xFF141414),
-                onBackground = androidx.compose.ui.graphics.Color(0xFFEDEDED),
-                surface = androidx.compose.ui.graphics.Color(0xFF1F1F1F),
-                onSurface = androidx.compose.ui.graphics.Color(0xFFEDEDED),
-                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF2A2A2A),
-                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFBDBDBD),
-                outline = androidx.compose.ui.graphics.Color(0xFF5A5A5A),
-            )
-        } else {
-            androidx.compose.material3.lightColorScheme(
-                primary = androidx.compose.ui.graphics.Color(0xFF2F6FED),
-                surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
-                onSurface = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
-                outline = androidx.compose.ui.graphics.Color(0xFFC4C4C4),
-            )
-        }
-        androidx.compose.material3.MaterialTheme(colorScheme = scheme) {
-        AlertDialog(
-            onDismissRequest = { editingKey = null },
-            title = { Text(if (key.isBlank()) "添加条目" else "修改「$key」") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 深色模式必须显式给输入框配色：Miuix 风格下没有 MaterialTheme，
-                    // 默认会回落成「白底」，就是你说的那个白框。
-                    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = scheme.onSurface,
-                        unfocusedTextColor = scheme.onSurface,
-                        focusedContainerColor = scheme.surface,
-                        unfocusedContainerColor = scheme.surface,
-                        focusedLabelColor = scheme.primary,
-                        unfocusedLabelColor = scheme.onSurfaceVariant,
-                        cursorColor = scheme.primary,
-                    )
-                    if (originLocked) {
-                        Text("原文：$editOrigin（固定，不能改）", fontWeight = FontWeight.Medium)
-                    } else {
-                        OutlinedTextField(
-                            value = editOrigin,
-                            onValueChange = { editOrigin = it },
-                            label = { Text("设置里的原文（准确文本）") },
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = editValue,
-                        onValueChange = { editValue = it },
-                        label = { Text("主标题改成（留空=不改）") },
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+        modEditDialog(
+            title = if (key.isBlank()) "添加条目" else "修改「$key」",
+            fixedOrigin = if (originLocked) editOrigin else null,
+            originField = !originLocked,
+            origin = editOrigin,
+            value = editValue,
+            onOriginChange = { editOrigin = it },
+            onValueChange = { editValue = it },
+            onConfirm = {
+                val origin = editOrigin.trim()
+                if (origin.isNotEmpty()) {
+                    if (editValue.isBlank()) overrides.remove(origin)
+                    else overrides[origin] = editValue.trim()
                 }
+                editingKey = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val origin = editOrigin.trim()
-                    if (origin.isNotEmpty()) {
-                        if (editValue.isBlank()) overrides.remove(origin)
-                        else overrides[origin] = editValue.trim()
-                    }
-                    editingKey = null
-                }) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingKey = null }) { Text("取消") }
-            },
+            onDismiss = { editingKey = null },
         )
-        }
     }
 }
 
@@ -1365,33 +1434,20 @@ fun StatusTextPageContent(moduleId: String) {
     }
 
     editingKey?.let { key ->
-        AlertDialog(
-            onDismissRequest = { editingKey = null },
-            title = { Text(if (key.isBlank()) "自定义条目" else "修改「$key」") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = key,
-                        onValueChange = { editingKey = it },
-                        label = { Text("原文") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = editValue,
-                        onValueChange = { editValue = it },
-                        label = { Text("改成（留空=不改）") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        modEditDialog(
+            title = if (key.isBlank()) "自定义条目" else "修改「$key」",
+            fixedOrigin = if (key.isBlank()) null else key,
+            originField = key.isBlank(),
+            origin = key,
+            value = editValue,
+            onOriginChange = { editingKey = it },
+            onValueChange = { editValue = it },
+            onConfirm = {
+                val k = key.trim()
+                if (k.isNotEmpty() && editValue.isNotBlank()) values[k] = editValue.trim()
+                editingKey = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val k = key.trim()
-                    if (k.isNotEmpty() && editValue.isNotBlank()) values[k] = editValue.trim()
-                    editingKey = null
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { editingKey = null }) { Text("取消") } },
+            onDismiss = { editingKey = null },
         )
     }
 }
@@ -1416,7 +1472,6 @@ fun RecentsPageContent(moduleId: String) {
     var bigCorner by remember { mutableStateOf(UiPrefs.bool(moduleId, "big_corner", false)) }
     var cornerDp by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "corner_dp", 28f)) }
     var flat by remember { mutableStateOf(UiPrefs.bool(moduleId, "flat", false)) }
-    var detailLog by remember { mutableStateOf(UiPrefs.bool(moduleId, "detail_log", false)) }
     var headerClick by remember { mutableStateOf(UiPrefs.bool(moduleId, "header_click", false)) }
     var status by remember { mutableStateOf("") }
 
@@ -1480,15 +1535,6 @@ fun RecentsPageContent(moduleId: String) {
         }
 
         modSwitchRow(
-            title = "详细日志",
-            summary = "在 LSPosed 日志里记录每个隐藏动作",
-            checked = detailLog,
-        ) {
-            detailLog = it
-            UiPrefs.put(moduleId, "detail_log", it)
-        }
-
-        modSwitchRow(
             title = "关卡片头点击",
             summary = "点图标/名字区不再弹锁定·分屏·小窗菜单，点卡片头直接进应用",
             checked = headerClick,
@@ -1513,8 +1559,6 @@ fun RecentsPageContent(moduleId: String) {
                     else ModConfigRepo.delete(moduleId, "flat.on")
                     if (headerClick) ModConfigRepo.write(moduleId, "header_click.on", "1")
                     else ModConfigRepo.delete(moduleId, "header_click.on")
-                    if (detailLog) ModConfigRepo.write(moduleId, "detail_log.on", "1")
-                    else ModConfigRepo.delete(moduleId, "detail_log.on")
                     ModConfigRepo.write(
                         moduleId, "corner_dp.txt",
                         if (bigCorner) cornerDp.toInt().toString() else "0",
@@ -1525,10 +1569,10 @@ fun RecentsPageContent(moduleId: String) {
             onReset = {
                 hideAppName = false; hideLock = false; hideClear = false
                 bigCorner = false; flat = false; headerClick = false
-                detailLog = false; cornerDp = 28f
+                cornerDp = 28f
                 listOf(
                     "hide_app_name", "hide_lock", "hide_clear",
-                    "big_corner", "flat", "header_click", "detail_log",
+                    "big_corner", "flat", "header_click",
                 ).forEach {
                     UiPrefs.put(moduleId, it, false)
                 }
@@ -1536,7 +1580,7 @@ fun RecentsPageContent(moduleId: String) {
                 scope.launch {
                     listOf(
                         "hide_app_name.on", "hide_lock.on", "hide_clear.on",
-                        "flat.on", "header_click.on", "detail_log.on",
+                        "flat.on", "header_click.on",
                     ).forEach {
                         ModConfigRepo.delete(moduleId, it)
                     }
@@ -1598,6 +1642,15 @@ fun SearchDockPageContent(moduleId: String) {
             onValueChange = { gapDp = it },
             onValueChangeFinished = { UiPrefs.put(moduleId, "gap_dp", gapDp) },
         )
+        modChoiceRow(
+            title = "面板颜色",
+            options = listOf("跟随系统", "自定义"),
+            selected = panelColor,
+            summary = "跟随系统就跟桌面主题一致；自定义可以自己指定面板颜色",
+        ) {
+            panelColor = it
+            UiPrefs.put(moduleId, "panel_color", it)
+        }
         modSliderRow(
             title = "不透明度",
             summary = "${opacity.toInt()}%",
@@ -1606,18 +1659,21 @@ fun SearchDockPageContent(moduleId: String) {
             onValueChange = { opacity = it },
             onValueChangeFinished = { UiPrefs.put(moduleId, "opacity", opacity) },
         )
-
-        modChoiceRow("面板颜色", listOf("跟随系统", "自定义"), panelColor) {
-            panelColor = it
-            UiPrefs.put(moduleId, "panel_color", it)
-        }
-
-        modChoiceRow("搜索图标", listOf("标准图标", "浏览器图标"), iconStyle) {
+        modChoiceRow(
+            title = "搜索图标",
+            options = listOf("标准图标", "浏览器图标"),
+            selected = iconStyle,
+            summary = "标准图标是放大镜；浏览器图标用浏览器的 logo",
+        ) {
             iconStyle = it
             UiPrefs.put(moduleId, "icon_style", it)
         }
-
-        modChoiceRow("搜索文字", listOf("搜索", "天气", "自定义文字"), textStyle) {
+        modChoiceRow(
+            title = "搜索文字",
+            options = listOf("搜索", "天气", "自定义文字"),
+            selected = textStyle,
+            summary = "搜索坞上显示的文字，选「自定义文字」可以自己填",
+        ) {
             textStyle = it
             UiPrefs.put(moduleId, "text_style", it)
         }

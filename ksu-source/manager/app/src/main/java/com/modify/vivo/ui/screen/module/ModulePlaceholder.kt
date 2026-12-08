@@ -145,7 +145,7 @@ private val moduleEntries = listOf(
         id = "searchdock",
         icon = Icons.Filled.Search,
         title = "搜索坞",
-        summary = "SearchDock：搜索坞开关、模糊、间距、图标与文字",
+        summary = "搜索坞开关、模糊、间距、图标与文字",
     ),
 )
 

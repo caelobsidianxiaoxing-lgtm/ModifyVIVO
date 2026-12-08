@@ -347,6 +347,7 @@ fun modChoiceRow(
     options: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
+    summary: String = "",
 ) {
     val chunkSize = if (options.size <= 3) options.size.coerceAtLeast(1) else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -390,6 +391,15 @@ fun modChoiceRow(
                     }
                 }
             }
+        }
+        // 按钮组下面那行说明小字
+        if (summary.isNotEmpty()) {
+            Text(
+                text = summary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
         }
     }
 }
