@@ -68,7 +68,16 @@ object ImageProcessor {
 
         // 2) 缩放并复制成可写位图
         val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
-        val out = scaled.copy(Bitmap.Config.ARGB_8888, true) ?: return null
+        val out = scaled.copy(Bitmap.Config.ARGB_8888, true) ?: run {
+            // 复制失败时把中间位图收掉（以前这里直接 return，两个整图就漏了）
+            if (scaled !== cropped && scaled !== src) scaled.recycle()
+            if (cropped !== src) cropped.recycle()
+            return null
+        }
+
+        // 中间位图必须回收：一张 4K 图裁切+缩放就是两个几十 MB 的 Bitmap
+        if (scaled !== cropped && scaled !== src) scaled.recycle()
+        if (cropped !== src) cropped.recycle()
 
         // 3) 效果
         when (mode) {

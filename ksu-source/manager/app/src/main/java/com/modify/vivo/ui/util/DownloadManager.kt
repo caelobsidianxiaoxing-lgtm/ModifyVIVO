@@ -150,13 +150,23 @@ object DownloadManager {
     internal fun markCompleted(id: Int, uri: Uri) {
         _downloads.update { map ->
             val state = map[id] ?: return@update map
-            map + (id to state.copy(status = Status.COMPLETED, progress = 100, resultUri = uri))
+            pruneFinished(
+                map + (id to state.copy(status = Status.COMPLETED, progress = 100, resultUri = uri))
+            )
         }
 
         val callback = completionCallbacks.remove(id)
         if (callback != null) {
             mainHandler.post { callback(uri) }
         }
+    }
+
+    /** 已经结束的记录只保留最近 [MAX_FINISHED] 条：以前这个 map 只增不减，越用越占内存 */
+    private fun pruneFinished(map: Map<Int, DownloadState>): Map<Int, DownloadState> {
+        val finished = map.values.filter { it.status == Status.COMPLETED || it.status == Status.FAILED }
+        if (finished.size <= MAX_FINISHED) return map
+        val drop = finished.sortedBy { it.id }.take(finished.size - MAX_FINISHED).map { it.id }.toSet()
+        return map.filterKeys { it !in drop }
     }
 
     internal fun markFailed(
@@ -166,8 +176,12 @@ object DownloadManager {
     ) {
         _downloads.update { map ->
             val state = map[id] ?: return@update map
-            map + (id to state.copy(status = Status.FAILED, error = error, verificationFailure = verificationFailure))
+            pruneFinished(
+                map + (id to state.copy(status = Status.FAILED, error = error, verificationFailure = verificationFailure))
+            )
         }
         completionCallbacks.remove(id)
     }
+
+    private const val MAX_FINISHED = 20
 }

@@ -146,19 +146,27 @@ class DownloadService : Service() {
      * Registry downloads ([expected] != null) may only come from GitHub Release download URLs
      * and their CDN redirect targets; every hop is checked.
      */
-    private fun registryClient(): OkHttpClient = ksuApp.okhttpClient.newBuilder()
-        .followSslRedirects(false)
-        .addNetworkInterceptor { chain ->
-            val requestUrl = chain.request().url
-            if (!RegistryUrls.isAllowedDownloadHop(requestUrl.toString())) {
-                throw DownloadVerificationException(
-                    DownloadVerificationException.Reason.URL_NOT_ALLOWED,
-                    "Download host not allowed: ${requestUrl.host}"
-                )
+    /**
+     * 复用同一个 client（含连接池/线程池）：以前每次下载都 newBuilder().build() 出一个新
+     * OkHttpClient，池子要到空闲 5 分钟才回收，连下几个模块就会多出一堆线程和 socket。
+     */
+    private val registryClientLazy: OkHttpClient by lazy {
+        ksuApp.okhttpClient.newBuilder()
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val requestUrl = chain.request().url
+                if (!RegistryUrls.isAllowedDownloadHop(requestUrl.toString())) {
+                    throw DownloadVerificationException(
+                        DownloadVerificationException.Reason.URL_NOT_ALLOWED,
+                        "Download host not allowed: ${requestUrl.host}"
+                    )
+                }
+                chain.proceed(chain.request())
             }
-            chain.proceed(chain.request())
-        }
-        .build()
+            .build()
+    }
+
+    private fun registryClient(): OkHttpClient = registryClientLazy
 
     private fun startDownload(
         id: Int,

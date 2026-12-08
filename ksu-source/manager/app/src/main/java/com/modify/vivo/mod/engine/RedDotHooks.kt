@@ -81,9 +81,11 @@ object RedDotHooks {
         val hasPaint = view.background != null ||
             (view is android.widget.ImageView && view.drawable != null)
         if (!hasPaint) return false
-        val max = (20 * view.resources.displayMetrics.density).toInt()
+        // 红点一般 6~10dp。以前放到 20dp，会把箭头/开关这类小图标一起隐藏，
+        // 收紧到 12dp 并限定「接近方形」才认。
+        val max = (12 * view.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         if (view.width > max || view.height > max) return false
-        return kotlin.math.abs(view.width - view.height) <= view.width / 2
+        return kotlin.math.abs(view.width - view.height) <= view.width / 3
     }
 
     // ---------------------------------------------------------------- 升级页

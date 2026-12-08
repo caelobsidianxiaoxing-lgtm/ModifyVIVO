@@ -22,8 +22,10 @@ object SuperCardModule : FeatureModule {
     )
     override val iconIds = setOf(
         // 面板背景
+        // 注意：screenShotBgView / fake_blur_* 是「模糊底 / 截图底」，**不是**面板背景，
+        // 贴上去就是用户抱怨的「把模糊背景换掉了」。Engine/ExtraHooks 里也已拉黑。
         "cardBgView", "cardPanel", "cardPageContainer", "backgroundView",
-        "img_bg", "backImage", "screenShotBgView",
+        "img_bg", "backImage",
         // 支付卡 / 相机卡
         "pay_card", "pay_container", "bg_paycard",
         "camera_card", "bg_camera_card",

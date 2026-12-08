@@ -2,7 +2,7 @@ package com.modify.vivo.mod.engine
 
 import android.view.View
 import android.widget.TextView
-import com.modify.vivo.mod.ModFiles
+import com.modify.vivo.mod.ModCache
 import java.util.WeakHashMap
 
 /**
@@ -18,8 +18,8 @@ object UpdateFakeState {
     private val originalText = WeakHashMap<TextView, CharSequence>()
     private val originalDesc = WeakHashMap<View, CharSequence>()
 
-    fun enabled(): Boolean =
-        ModFiles.find("update_fake", "off") == null
+    /** 带缓存：这个函数在 onView 里对每个 TextView 都会被调用，不能每次都 stat 文件 */
+    fun enabled(): Boolean = !ModCache.exists("update_fake", "off")
 
     // ---------------------------------------------------------------- 可见性
 

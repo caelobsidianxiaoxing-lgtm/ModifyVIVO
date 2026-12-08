@@ -197,41 +197,32 @@ class Payload(private val channel: DataSourceChannel) {
 
     @Throws(IOException::class)
     private fun readPayloadHeader(): DeltaArchiveManifest {
-        val magicBuffer = ByteBuffer.allocate(4)
-        channel.read(magicBuffer)
-        magicBuffer.flip()
+        val magicBuffer = readExactly(4, ByteOrder.BIG_ENDIAN)
         val magic = String(magicBuffer.array())
         if (magic != "CrAU") {
             throw IOException("Invalid payload: invalid magic")
         }
 
-        val versionBuffer = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
-        channel.read(versionBuffer)
-        versionBuffer.flip()
+        val versionBuffer = readExactly(8, ByteOrder.BIG_ENDIAN)
         val version = versionBuffer.long
         if (version != 2L) {
             throw IOException("Invalid payload: unsupported version: $version")
         }
 
-        val manifestLenBuffer = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
-        channel.read(manifestLenBuffer)
-        manifestLenBuffer.flip()
-        val manifestLen = manifestLenBuffer.long.toInt()
-        if (manifestLen == 0) {
-            throw IOException("Invalid payload: manifest length is zero")
+        val manifestLenBuffer = readExactly(8, ByteOrder.BIG_ENDIAN)
+        val manifestLen = manifestLenBuffer.long
+        if (manifestLen <= 0L || manifestLen > MAX_MANIFEST_LEN) {
+            throw IOException("Invalid payload: bad manifest length $manifestLen")
         }
 
-        val manifestSigLenBuffer = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
-        channel.read(manifestSigLenBuffer)
-        manifestSigLenBuffer.flip()
+        val manifestSigLenBuffer = readExactly(4, ByteOrder.BIG_ENDIAN)
         val manifestSigLen = manifestSigLenBuffer.int
         if (manifestSigLen == 0) {
             throw IOException("Invalid payload: manifest signature length is zero")
         }
 
-        val manifestBuffer = ByteBuffer.allocate(manifestLen)
-        channel.read(manifestBuffer)
-        manifestBuffer.flip()
+        if (manifestLen > Int.MAX_VALUE) throw IOException("Invalid payload: manifest too large")
+        val manifestBuffer = readExactly(manifestLen.toInt(), ByteOrder.BIG_ENDIAN)
         val manifest = DeltaArchiveManifest.parseFrom(manifestBuffer.array())
 
         channel.position(channel.position() + manifestSigLen)
@@ -239,6 +230,23 @@ class Payload(private val channel: DataSourceChannel) {
         dataBase = channel.position()
 
         return manifest
+    }
+
+    /**
+     * 读满 [size] 字节。
+     *
+     * 以前每个头字段都是一次 `channel.read(buf)` 就 `flip()` 解析：
+     * HTTP Range 通道完全可能短读（只填一部分），后半段是 0 —— manifest 解析失败或读到脏数据。
+     */
+    @Throws(IOException::class)
+    private fun readExactly(size: Int, order: ByteOrder): ByteBuffer {
+        val buffer = ByteBuffer.allocate(size).order(order)
+        while (buffer.hasRemaining()) {
+            val read = channel.read(buffer)
+            if (read < 0) throw IOException("Unexpected end of payload (want $size bytes)")
+        }
+        buffer.flip()
+        return buffer
     }
 
     @Throws(IOException::class)
@@ -285,16 +293,55 @@ class Payload(private val channel: DataSourceChannel) {
             return
         }
 
+        if (operation.dataLength <= 0 || operation.dstExtentsCount == 0) return
+
         val dataBuffer = ByteBuffer.allocate(operation.dataLength.toInt())
-        channel.read(dataBuffer, dataBase + operation.dataOffset)
+        // 通道可能短读（HTTP Range / 缓存层），必须循环读满，否则后面写出的是半截数据
+        val dataPos = dataBase + operation.dataOffset
+        var filled = 0
+        while (dataBuffer.hasRemaining()) {
+            val n = channel.read(dataBuffer, dataPos + filled)
+            if (n <= 0) break
+            filled += n
+        }
+        if (filled != dataBuffer.capacity()) {
+            throw IOException(
+                "Short read for operation: want ${dataBuffer.capacity()} bytes, got $filled"
+            )
+        }
         dataBuffer.flip()
 
-        val dstExtent = operation.getDstExtents(0)
-        val outOffset = dstExtent.startBlock * manifest.blockSize
+        // **按第一个 extent 起算，但数据要按顺序铺满所有 extent**。
+        // 以前只认 getDstExtents(0)：多 extent 的 REPLACE 操作只写了第一段，
+        // 后面的分区内容全是 0 —— 刷出来的镜像直接坏掉。
+        val dstExtents = operation.dstExtentsList
+        val outOffset = dstExtents[0].startBlock * manifest.blockSize
+        val totalCapacity = dstExtents.sumOf { it.numBlocks } * manifest.blockSize
+        // 只有「单 extent」或「extent 首尾相连」时才能用一段连续写；否则逐段写。
+        val contiguous = dstExtents.withIndex().all { (index, extent) ->
+            index == 0 || extent.startBlock == dstExtents[index - 1].startBlock + dstExtents[index - 1].numBlocks
+        }
 
         when (dataType) {
             InstallOperation.Type.REPLACE -> {
-                outChannel.write(dataBuffer, outOffset)
+                if (!contiguous) {
+                    // 逐 extent 切片写入
+                    var taken = 0
+                    for (extent in dstExtents) {
+                        val chunk = extent.numBlocks * manifest.blockSize
+                        val slice = ByteBuffer.wrap(
+                            dataBuffer.array(),
+                            dataBuffer.arrayOffset() + taken,
+                            minOf(chunk, dataBuffer.capacity() - taken).coerceAtLeast(0),
+                        )
+                        val off = extent.startBlock * manifest.blockSize
+                        outChannel.write(slice, off)
+                        taken += chunk
+                        if (taken >= dataBuffer.capacity()) break
+                    }
+                } else {
+                    outChannel.write(dataBuffer, outOffset)
+                }
             }
 
             InstallOperation.Type.REPLACE_BZ, InstallOperation.Type.REPLACE_XZ -> {
@@ -306,15 +353,56 @@ class Payload(private val channel: DataSourceChannel) {
                 }.use { decompressor ->
                     val bytes = ByteArray(8192)
                     var bytesRead: Int
-                    var bytesWritten = 0
+                    var written = 0L
                     while (decompressor.read(bytes).also { bytesRead = it } != -1) {
-                        val buffer = ByteBuffer.wrap(bytes, 0, bytesRead)
-                        bytesWritten += outChannel.write(buffer, outOffset + bytesWritten)
+                        if (bytesRead == 0) continue
+                        // 解压数据不能越过该操作覆盖的总大小（多 extent 时尤其要防）
+                        val allowed = (totalCapacity - written).coerceAtLeast(0L).toInt()
+                        if (allowed == 0) break
+                        val n = minOf(bytesRead, allowed)
+                        val buffer = ByteBuffer.wrap(bytes, 0, n)
+                        // 跨 extent 时：单 extent（或连续）直接顺写，否则逐段定位
+                        if (contiguous) {
+                            outChannel.write(buffer, outOffset + written)
+                        } else {
+                            writeExtents(outChannel, operation, written, bytes, n)
+                        }
+                        written += n
                     }
                 }
             }
 
             else -> throw IOException("Unsupported operation type: $dataType")
+        }
+    }
+
+    /** 把 [length] 字节按 dst extents 顺序写到正确偏移（用于不连续的 extent 列表） */
+    private fun writeExtents(
+        outChannel: FileChannel,
+        operation: InstallOperation,
+        alreadyWritten: Long,
+        bytes: ByteArray,
+        length: Int,
+    ) {
+        var skip = alreadyWritten
+        var srcPos = 0
+        var remaining = length
+        for (extent in operation.dstExtentsList) {
+            if (remaining <= 0) break
+            val extentSize = extent.numBlocks * manifest.blockSize
+            if (skip >= extentSize) {
+                skip -= extentSize
+                continue
+            }
+            val offsetInExtent = skip
+            skip = 0
+            val capacity = (extentSize - offsetInExtent).coerceAtLeast(0L)
+            val n = minOf(remaining.toLong(), capacity).toInt()
+            if (n <= 0) continue
+            val buffer = ByteBuffer.wrap(bytes, srcPos, n)
+            outChannel.write(buffer, extent.startBlock * manifest.blockSize + offsetInExtent)
+            srcPos += n
+            remaining -= n
         }
     }
 
@@ -328,5 +416,8 @@ class Payload(private val channel: DataSourceChannel) {
         )
         private const val KMI_PROBE_LIMIT = 24L * 1024 * 1024
         private const val HEADER_PROBE_LIMIT = 64L * 1024
+
+        /** manifest 大小上限（64MB）：防止坏包把 length 字段读成天文数字后 allocate 崩掉 */
+        private const val MAX_MANIFEST_LEN = 64L * 1024 * 1024
     }
 }

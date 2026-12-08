@@ -11,7 +11,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.widget.ImageView
-import com.modify.vivo.mod.ModFiles
+import com.modify.vivo.mod.ModCache
 import com.modify.vivo.mod.ModImages
 import com.modify.vivo.mod.ModuleRegistry
 import de.robv.android.xposed.XC_MethodHook
@@ -36,7 +36,6 @@ object ExtraHooks {
 
     private val BUSY = ThreadLocal.withInitial { false }
 
-    private val AVATAR_KEYS = listOf("account_avatar", "account_icon", "avatar")
     private val CARD_KEYS = listOf(
         "vv_origin_ocean_card_view", "wallpaper_layout_parent",
         "banner", "img_card", "upd_card", "origin_logo", "product_model",
@@ -170,7 +169,7 @@ object ExtraHooks {
     ): Drawable {
         val density = view.resources.displayMetrics.density
         val spread = if (module == "system_card" && isCardA(key)) {
-            ModFiles.readInt("system_card", "spread.txt") ?: 0
+            ModCache.int("system_card", "spread.txt") ?: 0
         } else {
             0
         }
@@ -317,7 +316,8 @@ object ExtraHooks {
                         val iv = param.thisObject as? ImageView ?: return
                         val resId = param.args?.getOrNull(0) as? Int
                         Guard.protect {
-                            replaceAvatar(iv)
+                            // 头像不再走这里：账号区头像没有 id，按 id 匹配会命中右侧那个小图标。
+                            // 现在由 Engine.applyAccountAvatar() 按「account_category 子树 + 左侧 + 方形」定位。
                             replaceCardImage(iv, resId)
                             polishCard(iv)
                         }
@@ -327,28 +327,9 @@ object ExtraHooks {
         }
     }
 
-    /** 头像：只换账号区**左侧**那一颗 */
-    private fun replaceAvatar(iv: ImageView) {
-        if (Engine.packageName != "com.android.settings") return
-        if (!inAccountArea(iv)) return
-        val id = ViewKit.idName(iv)?.lowercase() ?: return
-        if (AVATAR_KEYS.none { id.contains(it) }) return
-        // 账号卡里可能有两个圆形头像（左=用户，右=vivo 账号/家庭组图标），
-        // 只认屏幕左半边那个，否则会换错（之前就是换到右边去了）。
-        val dm = iv.resources.displayMetrics
-        val loc = IntArray(2)
-        runCatching { iv.getLocationOnScreen(loc) }
-        if (loc[0] > dm.widthPixels * 0.42f) return
-        val file = AssetLocator.find("account", "avatar") ?: return
-        val bitmap = ModImages.load(file) ?: return
-        BUSY.set(true)
-        try {
-            iv.setImageDrawable(BitmapDrawable(iv.resources, bitmap))
-            iv.imageTintList = null
-        } finally {
-            BUSY.set(false)
-        }
-    }
+    // 头像替换已统一由 Engine.applyAvatar() 负责（账号区头像没有 id，
+    // 必须按 account_category 子树 + 位置命中；旧的两份 id 匹配实现已删除，
+    // 否则会互相打架、把右边那颗 vivo 图标换掉）。
 
     /**
      * 系统卡片：按资源名找 system_card/<key>.png。
@@ -396,18 +377,6 @@ object ExtraHooks {
     }
 
     // ------------------------------------------------------------ 工具
-
-    /** 父链里出现 account/user 才认为是账号区 */
-    fun inAccountArea(view: View): Boolean {
-        var cur: View? = view
-        repeat(6) {
-            val v = cur ?: return false
-            val id = ViewKit.idName(v)?.lowercase().orEmpty()
-            if (id.contains("account") || id.contains("user")) return true
-            cur = v.parent as? View
-        }
-        return false
-    }
 
     /** 背景素材：<key>.png → bg.png → light.png → dark.png */
     /**

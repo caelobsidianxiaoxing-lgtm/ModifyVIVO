@@ -116,9 +116,26 @@ fun BackgroundPageContent(moduleId: String) {
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
     // 预览实时套用：效果 + 纵向位置 + 整体透明度
-    val preview = remember(base, mode, offset, alpha) {
-        base?.let {
-            ImageProcessor.process(it, 720, 1440, offset, mode, alpha.toInt())
+    //
+    // **不能写在 remember{} 里**：那是组合（主线程）同步裁切 720×1440 位图，
+    // 拖一次滑条就重算一次，主线程直接卡住。改成 produceState：
+    //  - 计算放到 Dispatchers.Default；
+    //  - 参数变化后先等 120ms（produceState 会取消上一次，天然去抖）。
+    val preview by androidx.compose.runtime.produceState<Bitmap?>(
+        initialValue = null,
+        key1 = base,
+        key2 = mode,
+        key3 = offset,
+        key4 = alpha,
+    ) {
+        val src = base
+        if (src == null) {
+            value = null
+            return@produceState
+        }
+        kotlinx.coroutines.delay(120)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { ImageProcessor.process(src, 720, 1440, offset, mode, alpha.toInt()) }.getOrNull()
         }
     }
 
@@ -239,6 +256,19 @@ fun BackgroundPageContent(moduleId: String) {
                 RANGE_KEYS.forEach { put(it, UiPrefs.bool(moduleId, it, true)) }
             }
         }
+        // 以 ranges.txt 为准回填勾选状态：
+        // 以前只读 UiPrefs，用户删掉某项后重进页面又显示勾着，存的还是旧值。
+        LaunchedEffect(moduleId) {
+            val saved = ModConfigRepo.read(moduleId, "ranges.txt")
+                .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            if (saved.isNotEmpty()) {
+                RANGE_KEYS.forEach { key ->
+                    val on = key in saved
+                    ranges[key] = on
+                    UiPrefs.put(moduleId, key, on)
+                }
+            }
+        }
         listOf(
             "settings_home" to "设置首页",
             "settings_sub" to "设置二级 / 三级页面",
@@ -290,9 +320,10 @@ fun BackgroundPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "level2", 30f)
                 UiPrefs.put(moduleId, "win_alpha", 100f)
                 scope.launch {
-                    // 「恢复默认」只把**参数**写回默认，不删背景图。
-                    // 以前这里连 bg.png / ranges.txt / window_alpha.txt 一起删，
-                    // 结果重置完整个模块看起来「什么都没了」（用户真机上真踩到了）。
+                    // 「恢复默认」= 把壁纸真正撤掉：删掉已经应用的 bg.png 和原图 src.png。
+                    // 以前只删 src.png、保留 bg.png，引擎读的还是旧 bg.png，
+                    // 用户点了「恢复默认」看到的却是「什么都没变」。
+                    ModConfigRepo.delete(moduleId, "bg.png")
                     ModConfigRepo.delete(moduleId, "src.png")
                     ModConfigRepo.write(moduleId, "alpha.txt", "0")
                     ModConfigRepo.write(moduleId, "window_alpha.txt", "255")
@@ -306,7 +337,7 @@ fun BackgroundPageContent(moduleId: String) {
                     )
                     reloadSource()
                 }
-                status = "已恢复默认"
+                status = "已恢复默认：壁纸已移除，重启设置后生效"
             },
         )
         if (status.isNotEmpty()) modNote(status)

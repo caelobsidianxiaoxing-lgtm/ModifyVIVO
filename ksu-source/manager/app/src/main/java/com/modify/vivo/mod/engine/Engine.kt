@@ -24,13 +24,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import com.modify.vivo.mod.ModCache
 import com.modify.vivo.mod.ModFiles
 import com.modify.vivo.mod.ModImages
 import com.modify.vivo.mod.ModLog
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 import java.io.File
-import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,6 +38,29 @@ import java.util.concurrent.ConcurrentHashMap
 object Engine {
     @Volatile var packageName: String = ""
     @Volatile var processName: String = ""
+
+    /**
+     * 同一进程里被注入过的所有包名。
+     *
+     * SystemUI 与 systemuiplugin、桌面与卡片插件共用进程，LSPosed 会按不同包名回调多次；
+     * 以前 `packageName` 只取第一次，另一次的作用域判断（透明度白名单、卡包、指纹）就全错。
+     */
+    private val packagesInProcess = ConcurrentHashMap.newKeySet<String>()
+
+    fun registerPackage(name: String) {
+        if (name.isBlank()) return
+        packagesInProcess.add(name)
+        if (packageName.isEmpty()) packageName = name
+    }
+
+    /** 当前进程是否属于其中任意一个包名 */
+    fun isPkg(vararg names: String): Boolean =
+        names.any { it == packageName || packagesInProcess.contains(it) }
+
+    /** 当前进程里是否有任意包名满足条件 */
+    private fun anyPkg(predicate: (String) -> Boolean): Boolean =
+        predicate(packageName) || packagesInProcess.any(predicate)
+
     @Volatile var windowBgEnabled: Boolean = false
     @Volatile var classLoader: ClassLoader? = null
     private var monitorsInstalled = false
@@ -51,6 +74,8 @@ object Engine {
     private val textCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     private val iconCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     private val alphaCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+    private val deviceLabelCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
+    private val deviceRowCache = ConcurrentHashMap<String, Pair<Long, Map<String, String>>>()
     /** 每个进程只打一次「监视器活着」的日志，方便真机排查 */
     private var aliveLogged = false
 
@@ -253,19 +278,10 @@ object Engine {
             )
         }
 
-        // View.setBackgroundResource：卡片/面板背景图
-        val backgroundCallback = object : XC_MethodHook() {
-            override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
-                val view = param.thisObject as? View ?: return
-                val resId = param.args?.getOrNull(0) as? Int ?: return
-                Guard.protect { replaceBackground(view, resId) }
-            }
-        }
-        Guard.protect {
-            XposedHelpers.findAndHookMethod(
-                View::class.java, "setBackgroundResource", Int::class.javaPrimitiveType, backgroundCallback,
-            )
-        }
+        // View.setBackgroundResource **不在这里挂**：
+        // ExtraHooks.hookBackgroundResource() 已经挂了同一条，两边都挂会对同一资源
+        // 做两遍「查表 + 解码位图」。卡包/卡片的精确匹配统一交给 ExtraHooks。
+
         // 后台任务卡片：卡片圆角（com.vivo.recents.util.TaskCornerRadius#getRadius）
         if (packageName == "com.vivo.recents") {
             Guard.protect { hookRecentsCorner(classLoader) }
@@ -289,7 +305,7 @@ object Engine {
 
     /** menu_text/row_summary.txt：一级菜单「行右侧小字」替换，每行 标题原文==>小字 */
     private fun rowSummaryMap(): Map<String, String> {
-        val mtime = ModFiles.mtime("menu_text", "row_summary.txt")
+        val mtime = ModCache.mtime("menu_text", "row_summary.txt")
         rowSummaryCache?.let { if (it.first == mtime) return it.second }
         val map = ModFiles.readMap("menu_text", "row_summary.txt")
         rowSummaryCache = mtime to map
@@ -315,7 +331,7 @@ object Engine {
         if (ViewKit.idName(tv) != "title") return
         if (tv.text?.toString()?.trim() != "设备名称") return
 
-        val name = ModFiles.readText("device_info", "device_name.txt")?.trim()
+        val name = ModCache.text("device_info", "device_name.txt")?.trim()
         if (name.isNullOrEmpty()) return
 
         val target = findSummaryView(tv) ?: return
@@ -515,19 +531,17 @@ object Engine {
     // ------------------------------------------------------------ 应用
 
     /** 拨号相关进程（真机拨号在 com.android.phone） */
-    private fun isDialpadPkg(): Boolean =
-        packageName == "com.android.phone" ||
-            packageName == "com.android.contacts" ||
-            packageName.contains("dialer")
+    private fun isDialpadPkg(): Boolean = anyPkg {
+        it == "com.android.phone" || it == "com.android.contacts" || it.contains("dialer")
+    }
 
     /** 卡包相关进程（面板在 upslide，卡片在 cardstore） */
-    private fun isCardPkg(): Boolean =
-        packageName == "com.vivo.upslide" ||
-            packageName == "com.vivo.card" ||
-            packageName == "com.vivo.cardstore"
+    private fun isCardPkg(): Boolean = anyPkg {
+        it == "com.vivo.upslide" || it == "com.vivo.card" || it == "com.vivo.cardstore"
+    }
 
     /** 游戏侧边栏 */
-    private fun isGamePkg(): Boolean = packageName.contains("game")
+    private fun isGamePkg(): Boolean = anyPkg { it.contains("game") }
 
     /**
      * 后台任务卡片（多任务 / Recents）。
@@ -536,21 +550,21 @@ object Engine {
      * com.bbk.launcher2 —— 两个进程都要认，具体处理靠「类名含 Task」过滤，
      * 桌面本身没有 TaskView，不会误伤。
      */
-    private fun isRecentsPkg(): Boolean =
-        packageName == "com.vivo.recents" || packageName == "com.bbk.launcher2"
+    private fun isRecentsPkg(): Boolean = anyPkg {
+        it == "com.vivo.recents" || it == "com.bbk.launcher2"
+    }
 
     // ------------------------------------------------------------ 后台卡片
 
-    /** recents 目录下 .on 开关的 mtime 缓存：每帧都不 stat 文件 */
-    private val recentsFlagCache = ConcurrentHashMap<String, Pair<Long, Boolean>>()
-
-    private fun recentsOn(name: String): Boolean {
-        val mtime = ModFiles.mtime("recents", name)
-        recentsFlagCache[name]?.let { if (it.first == mtime) return it.second }
-        val on = ModFiles.find("recents", name) != null
-        recentsFlagCache[name] = mtime to on
-        return on
-    }
+    /**
+     * 后台卡片开关的读取。
+     *
+     * **不能每个控件都 stat 文件**：`ModFiles.find` 会遍历 4 个根目录做 isFile 判断，
+     * 每个控件 5 个开关 = 几十次 stat；桌面/后台进程一次布局上千个控件，
+     * 直接就把「返回桌面」卡住了（真机实测：每次回桌面都掉帧）。
+     * 现在统一走 ModCache（500ms 内只读一次文件，其余全走内存）。
+     */
+    private fun recentsOn(name: String): Boolean = ModCache.exists("recents", name)
 
     /** 卡片上的文字（真机 QuickstepPlugin：item_label / item_title / label / task_description） */
     private val RECENTS_TEXT_IDS = setOf(
@@ -572,16 +586,32 @@ object Engine {
      * 「清除全部」在真机上没有固定 id（各版本 id 不一样），所以按**文本**命中；
      * 其余按 id 精确命中。所有开关都走 mtime 缓存，不会每个控件都读一次文件。
      */
+    /**
+     * 极便宜的预判：只处理「任务卡片 / 清除按钮」这类控件。
+     * 桌面进程里每个桌面图标也会走 onView，这里必须最先挡掉，否则回桌面会明显掉帧。
+     */
+    private fun isRecentsView(view: View): Boolean {
+        val cn = view.javaClass.name
+        if (cn.contains("Task") || cn.contains("Snapshot")) return true
+        if (view !is TextView) return false
+        val t = view.text?.toString()?.trim() ?: return false
+        if (t.isEmpty() || t.length > 8) return false
+        // 文本命中只在真正的后台进程里做：
+        // 桌面进程（com.bbk.launcher2）也有「全部应用」这类字，以前会被一起隐藏。
+        if (!isPkg("com.vivo.recents")) return false
+        return t.contains("清除") || t.contains("清理") || t.contains("全部关闭")
+    }
+
     private fun applyRecents(view: View) {
         val id = ViewKit.idName(view)?.lowercase().orEmpty()
         val cn = view.javaClass.name
         val text = (view as? TextView)?.text?.toString()?.trim().orEmpty()
-
         // 1) 隐藏底部「清除全部 / ×」
         if (recentsOn("hide_clear.on")) {
-            val byText = text.isNotEmpty() && (
-                text.contains("清除") || text.contains("清理") ||
-                    text.contains("全部") || text.contains("全部关闭")
+            // 文本命中收紧：以前 "全部" 两个字就能命中，桌面/文件夹名也会被隐藏
+            val byText = text.isNotEmpty() && text.length <= 8 && (
+                text.contains("清除全部") || text.contains("全部关闭") ||
+                    text.contains("清理全部") || text == "清除" || text == "清理"
                 )
             val byId = id.contains("clean") && (id.contains("task") || id.contains("btn"))
             val byClass = cn.contains("ClearAll", ignoreCase = true)
@@ -682,7 +712,7 @@ object Engine {
      */
     private fun hookRecentsCorner(cl: ClassLoader?) {
         if (cl == null) return
-        val dp = ModFiles.readInt("recents", "corner_dp.txt") ?: 0
+        val dp = ModCache.int("recents", "corner_dp.txt") ?: 0
         if (dp <= 0) return
         val density = android.content.res.Resources.getSystem().displayMetrics.density
         val px = (dp * density).toInt().coerceAtLeast(1)
@@ -745,26 +775,29 @@ object Engine {
         Guard.protect { RedDotHooks.onView(view) }
 
         // 短信：底部输入栏、加号、功能面板——一挂上来就清背景（晚 inflate 的也能接住）
-        if (packageName == "com.android.mms") Guard.protect { WindowBg.clearSmsBottomFor(view) }
+        if (isPkg("com.android.mms")) Guard.protect { WindowBg.clearSmsBottomFor(view) }
 
         // 联系人 / 拨号：A-Z(#) 索引条自带深色底，attach 时就清（快速滑动重建也接得住）
-        if (packageName == "com.android.contacts" || packageName == "com.android.phone") {
+        if (isPkg("com.android.contacts", "com.android.phone")) {
             Guard.protect { WindowBg.clearIndexBarFor(view) }
         }
 
         // 后台任务卡片（多任务）：文字 / 图标 / 锁 / 清除全部 / 卡片底图
-        if (isRecentsPkg()) Guard.protect { applyRecents(view) }
+        // **先做一次极便宜的类名判断**再进：
+        // launcher 进程里桌面上的每个图标都会走 onView，如果无条件进 applyRecents，
+        // 光是字符串/文件判断就够把「返回桌面」拖卡（真机实测掉帧）。
+        if (isRecentsPkg() && isRecentsView(view)) Guard.protect { applyRecents(view) }
 
         if (isDialpadPkg()) Guard.protect { applyDialpadKey(view) }
         // 卡包：upslide / card / cardstore 里跑，个别机型面板挂在 systemui 进程
-        if (isCardPkg() || packageName == "com.android.systemui") {
+        if (isCardPkg() || isPkg("com.android.systemui")) {
             Guard.protect { applyCardPanel(view) }
         }
         // 游戏侧边栏：悬浮面板不是 Activity，必须靠 attach 后按尺寸套图
         if (isGamePkg()) Guard.protect { scheduleGameSidebar(view) }
 
         // 指纹卡片圆角
-        if (packageName.contains("fingerprint") || packageName == "com.android.systemui") {
+        if (anyPkg { it.contains("fingerprint") } || isPkg("com.android.systemui")) {
             Guard.protect { applyFingerprintRadius(view) }
         }
 
@@ -786,7 +819,7 @@ object Engine {
             }
             is ImageView -> {
                 Guard.protect {
-                    if (packageName == "com.android.settings" && hideLogoEnabled()) {
+                    if (isPkg("com.android.settings") && hideLogoEnabled()) {
                         val lid = ViewKit.idName(view)?.lowercase().orEmpty()
                         // 只隐藏品牌 logo，不要碰顶部图片（iv_origin / banner / product_model）
                         if (lid in BRAND_LOGO_IDS) {
@@ -840,22 +873,14 @@ object Engine {
         setBackground(view, file)
     }
 
-    private var hideLogoCache: Pair<Long, Boolean>? = null
-
-    /** device_info/hide_logo.on 存在则隐藏关于本机 logo（带 mtime 缓存） */
+    /** device_info/hide_logo.on 存在则隐藏关于本机 logo（走 ModCache，每控件不再 stat 文件） */
     /** 真正的品牌 logo，不含顶部图片 */
     private val BRAND_LOGO_IDS = setOf(
         "origin_logo", "vivo_logo", "iqoo_logo",
         "brand_logo", "logo_view", "logo_iv",
     )
 
-    private fun hideLogoEnabled(): Boolean {
-        val mtime = ModFiles.mtime("device_info", "hide_logo.on")
-        hideLogoCache?.let { if (it.first == mtime) return it.second }
-        val on = ModFiles.find("device_info", "hide_logo.on") != null
-        hideLogoCache = mtime to on
-        return on
-    }
+    private fun hideLogoEnabled(): Boolean = ModCache.exists("device_info", "hide_logo.on")
 
     /** 是否在关于本机页：title/summary 改名只在这里生效，避免污染设置首页 */
     private fun isAboutPhone(tv: TextView): Boolean {
@@ -869,7 +894,7 @@ object Engine {
         val resName = ViewKit.idName(tv) ?: return null
 
         // 升级页的标题与“已是最新”文案由 RedDotHooks 负责，这里不要覆盖
-        if (packageName == "com.bbk.updater" &&
+        if (isPkg("com.bbk.updater") &&
             (resName == "card_up_title" || resName == "already_newest")
         ) return null
         // 关于本机：只在该页生效，避免污染设置首页的 title/summary
@@ -878,8 +903,8 @@ object Engine {
 
 
         if (aboutPage && resName == "title") {
-            val labels = ModFiles.readMap("device_info", "labels.txt")
-            val rows = ModFiles.readMap("device_info", "rows.txt")
+            val labels = deviceLabels()
+            val rows = deviceRows()
             val key = original.toString().trim()
             val newLabel = labels[key]?.takeIf { it.isNotBlank() }
             if (newLabel != null) {
@@ -895,13 +920,13 @@ object Engine {
 
         // 关于本机：按同一行标题匹配（处理器、运行内存…）
         if (aboutPage && resName.contains("summary")) {
-            val rows = ModFiles.readMap("device_info", "rows.txt")
+            val rows = deviceRows()
             if (rows.isNotEmpty()) {
                 val title = findTitleView(tv)?.text?.toString()?.trim()
                 if (title != null) {
                     rows[title]?.takeIf { it.isNotEmpty() }?.let { return it }
                     // 标题可能已被 labels.txt 改名，反查原始字段名
-                    val labels = ModFiles.readMap("device_info", "labels.txt")
+                    val labels = deviceLabels()
                     val origin = labels.entries.firstOrNull { it.value == title }?.key
                     if (origin != null) {
                         rows[origin]?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -914,8 +939,11 @@ object Engine {
         if (modules.isEmpty()) return null
 
         // 1) 直接覆盖文件：<资源名>.txt
+        //    **必须走 ModCache**：这个函数在每次 setText 时都会跑，
+        //    以前这里是裸 readText → 每改一个字就是一次（最多 8 次 stat + 整文件读），
+        //    列表滚动时全落在宿主主线程上。
         modules.forEach { module ->
-            val direct = ModFiles.readText(module, "$resName.txt")
+            val direct = ModCache.text(module, "$resName.txt")
             if (!direct.isNullOrBlank()) return direct
         }
 
@@ -1111,7 +1139,7 @@ object Engine {
     private fun applyFingerprintRadius(view: View) {
         val id = ViewKit.idName(view)?.lowercase() ?: return
         if (!(id.contains("global_auth") || id.contains("finger") || id.contains("biometric"))) return
-        val level = ModFiles.readInt("fingerprint", "radius.txt") ?: return
+        val level = ModCache.int("fingerprint", "radius.txt") ?: return
         val density = view.resources.displayMetrics.density
         val radiusPx = (level.coerceIn(0, 3) * 8 * density)
         if (radiusPx <= 0f) return
@@ -1198,7 +1226,7 @@ object Engine {
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
 
-        val level = ModFiles.readInt("dialpad", "radius.txt") ?: 0
+        val level = ModCache.int("dialpad", "radius.txt") ?: 0
         val radPx = level.coerceIn(0, 3) * 8 * group.resources.displayMetrics.density
 
         Guard.protect {
@@ -1286,19 +1314,35 @@ object Engine {
      * 头像 ImageView 本身没有 id，所以不能靠 id 匹配，
      * 改成「在账号容器内 + 尺寸够大」就替换。
      */
-    private fun applyAvatar(iv: ImageView) {
-        if (packageName != "com.android.settings") return
+    /** 头像定位的延迟重试上限（layout 未完成时最多再等 3×300ms） */
+    private const val MAX_AVATAR_RETRY = 3
+
+    private fun applyAvatar(iv: ImageView, attempt: Int = 0) {
+        if (!isPkg("com.android.settings")) return
         val file = AssetLocator.find("account", "avatar") ?: return
 
-        val id = ViewKit.idName(iv)?.lowercase().orEmpty()
-        val byId = id.contains("avatar") || id.contains("account_avatar") ||
-            id.contains("account_icon")
-        val inAccount = ExtraHooks.inAccountArea(iv)
-        if (!byId && !inAccount) return
-
-        // 过滤掉行尾小箭头之类的图标
-        val minPx = (44 * iv.resources.displayMetrics.density).toInt()
-        if (iv.width in 1 until minPx || iv.height in 1 until minPx) return
+        // 账号区头像**没有 id**（probe 实测），只能按结构 + 位置定位：
+        //   1) 祖先必须是 account_category（账号卡容器）
+        //   2) 方形（宽高差 ≤ 25%）
+        //   3) 尺寸 ≥ 48dp（排除小图标/箭头）
+        //   4) 屏幕中心 x < 40% 屏宽（**只换左边那颗**，右边是 vivo 账号建议位的小图标）
+        if (!insideAccountCategory(iv)) return
+        val dm = iv.resources.displayMetrics
+        if (iv.width <= 0 || iv.height <= 0) {
+            // 还没 layout 完 → 下一帧再试。**必须有次数上限**：
+            // 以前是无限 300ms 重投，一旦这个 ImageView 一直 0 尺寸（GONE / 占位），
+            // 设置页开着就一直空转，白耗电。
+            if (attempt >= MAX_AVATAR_RETRY) return
+            val v = iv
+            runCatching { v.postDelayed({ Guard.protect { applyAvatar(v, attempt + 1) } }, 300L) }
+            return
+        }
+        val minPx = (48 * dm.density).toInt()
+        if (iv.width < minPx || kotlin.math.abs(iv.width - iv.height) > iv.width * 0.25f) return
+        val loc = IntArray(2)
+        runCatching { iv.getLocationOnScreen(loc) }
+        val centerX = loc[0] + iv.width / 2f
+        if (centerX > dm.widthPixels * 0.40f) return
 
         val bitmap = ModImages.load(file) ?: return
         if (bitmap.width <= 1 || bitmap.height <= 1) return
@@ -1314,10 +1358,22 @@ object Engine {
             }
         }
     }
+
+    /** 祖先里是否有 id 为 account_category 的容器 */
+    private fun insideAccountCategory(v: View): Boolean {
+        var cur: android.view.ViewParent? = v.parent
+        repeat(8) {
+            val p = cur as? View ?: return false
+            val id = ViewKit.idName(p)?.lowercase()
+            if (id == "account_category") return true
+            cur = p.parent
+        }
+        return false
+    }
     private fun applyTextAlpha(tv: TextView) {
         val resName = ViewKit.idName(tv) ?: return
         val module = candidates(textHandlers, resName).firstOrNull() ?: return
-        val alpha = ModFiles.readInt(module, "text_alpha.txt") ?: return
+        val alpha = ModCache.int(module, "text_alpha.txt") ?: return
         if (alpha >= 100) return
         Guard.protect {
             val color = tv.currentTextColor
@@ -1389,12 +1445,19 @@ object Engine {
     private fun alphaMap(module: String): Map<String, String> =
         cached(module, "alpha_map.txt", alphaCache)
 
+    /** 关于本机页的改名表：以前每次 setText 都读文件，现在按 mtime 缓存 */
+    private fun deviceLabels(): Map<String, String> =
+        cached("device_info", "labels.txt", deviceLabelCache)
+
+    private fun deviceRows(): Map<String, String> =
+        cached("device_info", "rows.txt", deviceRowCache)
+
     private fun cached(
         module: String,
         name: String,
         cache: ConcurrentHashMap<String, Pair<Long, Map<String, String>>>,
     ): Map<String, String> {
-        val mtime = ModFiles.mtime(module, name)
+        val mtime = ModCache.mtime(module, name)
         cache[module]?.let { if (it.first == mtime) return it.second }
         val map = ModFiles.readMap(module, name)
         cache[module] = mtime to map
@@ -1481,11 +1544,17 @@ object ViewKit {
 
 /** 素材定位：统一 media 目录，支持模块目录与内嵌文件名 */
 object AssetLocator {
+    /**
+     * 按名找素材，带 500ms 缓存。
+     *
+     * 这个函数在「每个控件」的路径上被调用（拨号每个数字键、卡包每个卡面…），
+     * 每次 `ModFiles.find` 都是最多 8 次 stat，必须走 ModCache。
+     */
     fun find(module: String, name: String): File? {
-        ModFiles.find(module, name)?.let { return it }
+        ModCache.filePath(module, name)?.let { return File(it) }
         // 支持带扩展名的资源名：icon -> icon.png
         for (ext in listOf("png", "webp", "jpg")) {
-            ModFiles.find(module, "$name.$ext")?.let { return it }
+            ModCache.filePath(module, "$name.$ext")?.let { return File(it) }
         }
         return null
     }
@@ -1524,12 +1593,23 @@ object WindowBg {
         return BIOMETRIC_CLASSES.any { cn.contains(it) }
     }
 
-    /** background/allow.txt 白名单；文件不存在则全部允许 */
+    /** background/allow.txt 白名单；文件不存在/为空 = 全部允许，`-` = 全部不换 */
     private fun allowPackage(pkg: String): Boolean {
-        val list = ModFiles.readList("background", "allow.txt")
+        val list = readCachedList("allow.txt")
+        // 管理端在「一个都没勾」时会写一行 "-"：这表示明确要求不换任何应用。
+        // 以前空文件等于「全部允许」，用户把勾全取消反而变成全放行。
+        if (list.any { it == "-" }) return false
         if (list.isEmpty()) return true
         return list.any { pkg == it || pkg.startsWith("$it:") }
     }
+
+    /** ranges.txt / allow.txt 这类小文件统一走 ModCache，避免每次页面就绪都读盘 */
+    private fun readCachedList(name: String): List<String> =
+        (ModCache.text("background", name) ?: "")
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .toList()
 
     /** 包名 → 模块目录（供 ExtraHooks 的 PhoneWindow 拦截共用） */
     fun moduleFor(pkg: String, isBiometric: Boolean = false): String = when {
@@ -1553,8 +1633,8 @@ object WindowBg {
         val drawable = BitmapDrawable(context.resources, bitmap)
         drawable.setGravity(android.view.Gravity.FILL)
         // 优先 window_alpha.txt(0-255)，其次 UI 写的 alpha.txt(0-100)
-        val winAlpha = ModFiles.readInt(module, "window_alpha.txt")
-            ?: ModFiles.readInt(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
+        val winAlpha = ModCache.int(module, "window_alpha.txt")
+            ?: ModCache.int(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
             ?: 255
         drawable.alpha = winAlpha.coerceIn(0, 255)
         return drawable
@@ -1603,9 +1683,9 @@ object WindowBg {
         }
     }
 
-    /** background/ranges.txt：按界面类型过滤；文件不存在则全部允许 */
+    /** background/ranges.txt：按界面类型过滤；文件不存在/为空则全部允许 */
     private fun rangeAllowed(activity: Activity): Boolean {
-        val list = ModFiles.readList("background", "ranges.txt")
+        val list = readCachedList("ranges.txt")
         if (list.isEmpty()) return true
         return list.contains(rangeKeyOf(activity))
     }
@@ -1807,16 +1887,21 @@ object WindowBg {
     private fun clearContentBackground(activity: Activity) {
         val pkg = activity.packageName
         val isMms = pkg == "com.android.mms"
+        // 拨号 / 联系人：连列表项背景也要清（实测通话记录那块是整块黑，只清容器没用）
+        val isContactsLike = pkg == "com.android.contacts" || pkg == "com.android.phone"
         // 设置各二级页的宿主包并不统一（实测「通知与状态栏」是
         // com.vivo.systemuiplugin.StatusbarSettingActivity，「系统升级」是 com.bbk.updater，
         // 游戏魔盒/钱包/蓝心智能又各是别的包），所以这里不能只认 com.android.settings：
-        // 凡是能套窗口背景的包，都清「整页级」容器（下面有 ≥80%宽 / ≥55%高 的阈值兜着，
-        // 分组卡片不会被误清）。
-        val isSettingsLike = !isMms &&
+        // 凡是能套窗口背景的包，都清「整页级」容器（下面有阈值兜着，分组卡片不会被误清）。
+        //
+        // **但 contacts/phone 必须排除**：以前 isSettingsLike 把它们也算成「设置类」，
+        // 于是 pageLevelOnly 恒真，深清整段失效 —— 拨号壁纸被黑底盖住就是这么来的。
+        val isSettingsLike = !isMms && !isContactsLike &&
             pkg != "com.android.systemui" &&
             !pkg.contains("launcher") &&
             !pkg.contains("recents")
-        if (!isMms && !isSettingsLike && pkg != "com.android.contacts" && pkg != "com.android.phone") return
+        // 只有这四类才需要清内容层；其余（systemui / 桌面 / 后台）直接退出
+        if (!isMms && !isSettingsLike && !isContactsLike) return
 
         // 短信只在「列表页」清；会话页（compose/conversation）不动，否则聊天区一起透明
         if (isMms) {
@@ -1831,16 +1916,23 @@ object WindowBg {
 
         fun clearOne(v: View) {
             val id = ViewKit.idName(v)?.lowercase().orEmpty()
-            if (id.contains("item")) return
+            if (id.contains("item") && !isContactsLike) return
             if (id == SMS_ROOT_ID) return
             // 我们自己贴上去的素材（拨号键区图、卡片图）不能清
             if (AlphaKit.isOurs(v)) return
             if (v.background == null) return
-            // 设置类页面：只清「整页级」容器（≥80% 宽、≥55% 高）。
-            // 阈值必须够大：分组卡片（例如「蓝心智能…钱包与支付」一屏占 60% 高）
-            // 一旦被清掉就会丢圆角，看着就成了「上面直角下面圆角」。
-            if (isSettingsLike) {
-                if (v.width < dm.widthPixels * 0.80f) return
+            // 设置类页面 / 短信列表：只清「整页级」容器（≥90% 宽、≥80% 高）。
+            // 实测：
+            //  - 设置二级页的根是 full-screen 的 NestedScrollLayout/RecyclerView（无 id），
+            //    它自带不透明底，不清就是整页黑；
+            //  - 短信列表如果把「每个会话项」的底也清了，白字直接压在壁纸上完全没法看
+            //    （真机截图确认过），所以短信也按整页级处理。
+            // 拨号/联系人则相反：那一片黑必须连 item 一起清。
+            val pageLevelOnly = isSettingsLike || isMms
+            if (pageLevelOnly) {
+                // 放宽到 90% 宽 / 55% 高：二级页往往有标题栏 + 底部按钮，
+                // 真正的不透明根通常只有 60~80% 屏高，卡到 80% 会漏清 → 整页黑。
+                if (v.width < dm.widthPixels * 0.90f) return
                 if (v.height < dm.heightPixels * 0.55f) return
             }
             Guard.protect {
@@ -1854,9 +1946,9 @@ object WindowBg {
             for (i in 0 until content.childCount) {
                 val root = content.getChildAt(i) ?: continue
                 clearOne(root)
-                // 设置类页面只清「content 的直接子层」：再往下就是分组卡片，
-                // 清了文字会直接浮在壁纸上（关于手机页实测过，完全没法看）。
-                if (root is ViewGroup && !isSettingsLike) {
+                // 往下继续找「整页级」容器（设置类靠 90%宽/80%高 的阈值把关，
+                // 分组卡片不会被清；短信/拨号/联系人则深清到列表容器）
+                if (root is ViewGroup) {
                     for (j in 0 until root.childCount) {
                         val child = root.getChildAt(j) ?: continue
                         clearOne(child)
@@ -1960,8 +2052,8 @@ object WindowBg {
         val bitmap = ModImages.load(file) ?: return
 
         // 背景不透明度：window_alpha.txt(0-255) 优先，其次旧的 alpha.txt(0-100)
-        val winAlpha = ModFiles.readInt(module, "window_alpha.txt")
-            ?: ModFiles.readInt(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
+        val winAlpha = ModCache.int(module, "window_alpha.txt")
+            ?: ModCache.int(module, "alpha.txt")?.let { it.coerceIn(0, 100) * 255 / 100 }
             ?: 255
 
         val window = activity.window ?: return
@@ -2004,17 +2096,27 @@ object WindowBg {
 object Probe {
     private val seen = ConcurrentHashMap.newKeySet<String>()
     private var probeCache: Pair<Long, Boolean>? = null
+
+    /**
+     * 原来每次取都 stat 一次文件；桌面/后台进程一次布局上千个控件 →
+     * 上千次 stat，直接拖慢「返回桌面」。改成 1 秒最多读一次。
+     */
+    @Volatile private var probeCheckedAt = 0L
+    @Volatile private var probeOn = false
     private val enabled: Boolean
         get() {
-            val mtime = ModFiles.mtime("_probe", "on")
-            probeCache?.let { if (it.first == mtime) return it.second }
-            val on = ModFiles.find("_probe", "on") != null
-            probeCache = mtime to on
-            return on
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - probeCheckedAt > 1000L) {
+                probeCheckedAt = now
+                probeOn = ModCache.exists("_probe", "on")
+            }
+            return probeOn
         }
 
     private fun write(line: String) {
         if (!enabled) return
+        // 去重集合以前无上限：probe 开久了会越攒越多（每个控件一行）
+        if (seen.size > 20_000) seen.clear()
         if (!seen.add(line)) return
         runCatching {
             File("/data/bbkcore/modifyvivo/_probe.log").appendText(line + "\n")

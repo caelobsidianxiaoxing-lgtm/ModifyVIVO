@@ -30,6 +30,39 @@ object ModConfigRepo {
 
     private fun dirOf(module: String) = "$ROOT/$module"
 
+    // ------------------------------------------------------------ 写盘打点（保序）
+    // 每个 root 命令都记一次时间戳，restartApps 等「写盘静默」之后再杀进程，
+    // 避免「先 force-stop、后落盘」导致应用不生效。
+    private val activeShells = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Volatile
+    private var lastShellAt = 0L
+
+    /** 所有 root 命令的统一入口（带打点），失败返回空串 */
+    private fun sh(cmd: String): String {
+        activeShells.incrementAndGet()
+        lastShellAt = android.os.SystemClock.elapsedRealtime()
+        return try {
+            runCatching { ShellUtils.fastCmd(getRootShell(), cmd) }.getOrDefault("")
+        } finally {
+            lastShellAt = android.os.SystemClock.elapsedRealtime()
+            activeShells.decrementAndGet()
+        }
+    }
+
+    /** 等到连续 [quietMs] 没有新的 root 命令在跑（最多等 [timeoutMs]） */
+    private suspend fun awaitConfigSettled(quietMs: Long = 350L, timeoutMs: Long = 20_000L) {
+        val start = android.os.SystemClock.elapsedRealtime()
+        while (android.os.SystemClock.elapsedRealtime() - start < timeoutMs) {
+            val idle = android.os.SystemClock.elapsedRealtime() - lastShellAt
+            if (activeShells.get() == 0 && idle >= quietMs) return
+            kotlinx.coroutines.delay(50)
+        }
+    }
+
+    /** 单引号转义，供 root shell 拼接用户输入 */
+    private fun String.shellQuote(): String = "'" + replace("'", "'\\''") + "'"
+
     /**
      * 本地预览副本：目标进程需要 /data/bbkcore 下的文件，
      * 但本应用（untrusted_app）读不到该目录，所以保存时在应用私有目录留一份给预览用。
@@ -47,7 +80,7 @@ object ModConfigRepo {
 
     suspend fun read(module: String, name: String): String = withContext(Dispatchers.IO) {
         runCatching {
-            ShellUtils.fastCmd(getRootShell(), "cat '${dirOf(module)}/$name' 2>/dev/null")
+            sh("cat '${dirOf(module)}/$name' 2>/dev/null")
         }.getOrDefault("")
     }
 
@@ -56,8 +89,7 @@ object ModConfigRepo {
             runCatching {
                 val tmp = File(ksuApp.cacheDir, "modifyvivo_cfg_${module}_$name")
                 tmp.writeText(content)
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
                         "chmod 644 '${dirOf(module)}/$name' && rm -f '${tmp.absolutePath}'"
                 )
@@ -73,8 +105,7 @@ object ModConfigRepo {
                 tmp.outputStream().use { output -> input.copyTo(output) }
             } ?: return@runCatching false
             keepPreview(module, "bg.png", tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
                     "chmod 644 '${dirOf(module)}/bg.png'"
             )
@@ -86,14 +117,14 @@ object ModConfigRepo {
     suspend fun delete(module: String, name: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             runCatching { previewFile(module, name).delete() }
-            ShellUtils.fastCmd(getRootShell(), "rm -f '${dirOf(module)}/$name'")
+            sh("rm -f '${dirOf(module)}/$name'")
             true
         }.getOrDefault(false)
     }
 
     suspend fun exists(module: String, name: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            ShellUtils.fastCmd(getRootShell(), "[ -f '${dirOf(module)}/$name' ] && echo yes || echo no")
+            sh("[ -f '${dirOf(module)}/$name' ] && echo yes || echo no")
                 .contains("yes")
         }.getOrDefault(false)
     }
@@ -116,7 +147,7 @@ object ModConfigRepo {
             val outH = metrics.heightPixels.coerceAtLeast(1)
 
             val processed = ImageProcessor.process(src, outW, outH, offset, mode, alphaPct)
-                ?: return@runCatching false
+                ?: run { src.recycle(); return@runCatching false }
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_bg_${module}.png")
             tmp.outputStream().use { out ->
@@ -126,8 +157,7 @@ object ModConfigRepo {
             processed.recycle()
 
             keepPreview(module, "bg.png", tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
                     "chmod 644 '${dirOf(module)}/bg.png'"
             )
@@ -194,8 +224,7 @@ object ModConfigRepo {
             out.recycle()
 
             keepPreview(module, "avatar.png", tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/avatar.png' && " +
                     "chmod 644 '${dirOf(module)}/avatar.png'"
             )
@@ -215,8 +244,7 @@ object ModConfigRepo {
                     tmp.outputStream().use { output -> input.copyTo(output) }
                 } ?: return@runCatching false
                 keepPreview(module, name, tmp)
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
                         "chmod 644 '${dirOf(module)}/$name'"
                 )
@@ -266,8 +294,7 @@ object ModConfigRepo {
             src.recycle()
 
             keepPreview(module, name, tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
                     "chmod 644 '${dirOf(module)}/$name' && chmod 755 '$ROOT'"
             )
@@ -285,8 +312,7 @@ object ModConfigRepo {
                 // 老图片没有本地副本时，用 root 拷贝一份到缓存再读（app 自己读不了 /data/bbkcore）
                 val cacheCopy = File(ksuApp.cacheDir, "pv_${module}_${name.replace('/', '_')}")
                 val uid = android.os.Process.myUid()
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "cat '${dirOf(module)}/$name' > '${cacheCopy.absolutePath}' 2>/dev/null && " +
                         "chown $uid:$uid '${cacheCopy.absolutePath}'"
                 )
@@ -321,8 +347,7 @@ object ModConfigRepo {
                 src.recycle()
 
                 keepPreview(module, "src.png", tmp)
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/src.png' && " +
                         "chmod 644 '${dirOf(module)}/src.png'"
                 )
@@ -346,7 +371,7 @@ object ModConfigRepo {
                 metrics.widthPixels.coerceAtLeast(1),
                 metrics.heightPixels.coerceAtLeast(1),
                 offset, mode, alphaPct,
-            ) ?: return@runCatching false
+            ) ?: run { src.recycle(); return@runCatching false }
 
             val tmp = File(ksuApp.cacheDir, "modifyvivo_bg_${module}.png")
             tmp.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -354,8 +379,7 @@ object ModConfigRepo {
             out.recycle()
 
             keepPreview(module, "bg.png", tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/bg.png' && " +
                     "chmod 644 '${dirOf(module)}/bg.png'"
             )
@@ -383,7 +407,7 @@ object ModConfigRepo {
             val outW = baseWidth
             val outH = (baseWidth * aspectH / aspectW).toInt().coerceAtLeast(1)
             val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
-                ?: return@runCatching false
+                ?: run { src.recycle(); return@runCatching false }
             if (fadePercent > 0) ImageProcessor.applyTopFade(processed, fadePercent)
             if (spreadPercent > 0) ImageProcessor.applyRadialSpread(processed, spreadPercent)
 
@@ -393,8 +417,7 @@ object ModConfigRepo {
             processed.recycle()
 
             keepPreview(module, name, tmp)
-            ShellUtils.fastCmd(
-                getRootShell(),
+            sh(
                 "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
                     "chmod 644 '${dirOf(module)}/$name'"
             )
@@ -418,7 +441,7 @@ object ModConfigRepo {
             val outW = 1440
             val outH = 1170
             val processed = ImageProcessor.process(src, outW, outH, 0.5f, ImageProcessor.MODE_NONE, 0)
-                ?: return@runCatching false
+                ?: run { src.recycle(); return@runCatching false }
 
             val keyH = 900
             val bottomH = outH - keyH
@@ -442,8 +465,7 @@ object ModConfigRepo {
         val tmp = File(ksuApp.cacheDir, "modifyvivo_${module}_$name")
         tmp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         keepPreview(module, name, tmp)
-        ShellUtils.fastCmd(
-            getRootShell(),
+        sh(
             "mkdir -p '${dirOf(module)}' && cp '${tmp.absolutePath}' '${dirOf(module)}/$name' && " +
                 "chmod 644 '${dirOf(module)}/$name'"
         )
@@ -452,9 +474,13 @@ object ModConfigRepo {
 
     /** 应用配置后强停目标应用，让 Hook 重新加载 */
     suspend fun restartApps(vararg packages: String) = withContext(Dispatchers.IO) {
+        // 关键时序：页面里的「应用」是 scope.launch{ 写文件 }，这里以前紧接着就 force-stop，
+        // 结果是先杀进程、后落盘 —— 用户看到的就是「点了没反应 / 只生效一半」。
+        // 现在先等写盘静默，再重启。
+        awaitConfigSettled()
         runCatching {
             val cmd = packages.joinToString("; ") { "am force-stop $it" }
-            ShellUtils.fastCmd(getRootShell(), cmd)
+            sh(cmd)
         }
     }
 
@@ -462,9 +488,9 @@ object ModConfigRepo {
     suspend fun setAllPaused(paused: Boolean) = withContext(Dispatchers.IO) {
         runCatching {
             if (paused) {
-                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo && echo 1 > /data/bbkcore/modifyvivo/disable")
+                sh("mkdir -p /data/bbkcore/modifyvivo && echo 1 > /data/bbkcore/modifyvivo/disable")
             } else {
-                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/disable")
+                sh("rm -f /data/bbkcore/modifyvivo/disable")
             }
         }
     }
@@ -478,9 +504,9 @@ object ModConfigRepo {
         runCatching {
             val dir = "/data/bbkcore/modifyvivo"
             if (enabled) {
-                ShellUtils.fastCmd(getRootShell(), "mkdir -p '$dir' && echo 1 > '$dir/noshot' && chmod 644 '$dir/noshot'")
+                sh("mkdir -p '$dir' && echo 1 > '$dir/noshot' && chmod 644 '$dir/noshot'")
             } else {
-                ShellUtils.fastCmd(getRootShell(), "rm -f '$dir/noshot'")
+                sh("rm -f '$dir/noshot'")
             }
         }
     }
@@ -508,7 +534,7 @@ object ModConfigRepo {
                     append("; rm -f ").append(script)
                 }
             }
-            ShellUtils.fastCmd(getRootShell(), "PATH=/data/adb/ksu/bin:\$PATH; " + cmd)
+            sh("PATH=/data/adb/ksu/bin:\$PATH; " + cmd)
         }
     }
 
@@ -518,14 +544,15 @@ object ModConfigRepo {
             if (name.isBlank()) return@runCatching
             val origFile = File(ksuApp.filesDir, "orig_market_name.txt")
             if (!origFile.isFile) {
-                val origin = ShellUtils.fastCmd(getRootShell(), "getprop ro.vivo.market.name").trim()
+                val origin = sh("getprop ro.vivo.market.name").trim()
                 if (origin.isNotEmpty()) origFile.writeText(origin)
             }
-            ShellUtils.fastCmd(
-                getRootShell(),
+            // 名字里可能有空格 / 引号 / 分号：整体单引号转义，否则会被 root shell 当命令执行
+            val quoted = name.shellQuote()
+            sh(
                 "PATH=/data/adb/ksu/bin:\$PATH; " +
-                    "resetprop -n ro.vivo.market.name '$name'; " +
-                    "resetprop -n ro.product.model '$name'",
+                    "resetprop -n ro.vivo.market.name $quoted; " +
+                    "resetprop -n ro.product.model $quoted",
             )
         }
     }
@@ -538,8 +565,7 @@ object ModConfigRepo {
             // 没有历史记录时回退到本机默认（V2505A / iQOO 15）
             val origin = saved.ifEmpty { "V2505A" }
             if (origin.isNotEmpty()) {
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "PATH=/data/adb/ksu/bin:\$PATH; " +
                         "resetprop -n ro.vivo.market.name '$origin'; " +
                         "resetprop -n ro.product.model '$origin'",
@@ -547,8 +573,7 @@ object ModConfigRepo {
             }
             // 市场名恢复为默认显示名
             if (saved.isEmpty()) {
-                ShellUtils.fastCmd(
-                    getRootShell(),
+                sh(
                     "PATH=/data/adb/ksu/bin:\$PATH; resetprop -n ro.vivo.market.name 'iQOO 15'",
                 )
             }
@@ -559,7 +584,7 @@ object ModConfigRepo {
     /** 读取当前品牌属性，供 UI 显示 */
     suspend fun currentSeries(): String = withContext(Dispatchers.IO) {
         runCatching {
-            ShellUtils.fastCmd(getRootShell(), "getprop ro.vivo.product.series").trim()
+            sh("getprop ro.vivo.product.series").trim()
         }.getOrDefault("")
     }
 
@@ -567,9 +592,9 @@ object ModConfigRepo {
     suspend fun setUpdateFake(enabled: Boolean) = withContext(Dispatchers.IO) {
         runCatching {
             if (enabled) {
-                ShellUtils.fastCmd(getRootShell(), "mkdir -p /data/bbkcore/modifyvivo/update_fake && rm -f /data/bbkcore/modifyvivo/update_fake/off && echo 1 > /data/bbkcore/modifyvivo/update_fake/on && chmod 644 /data/bbkcore/modifyvivo/update_fake/on")
+                sh("mkdir -p /data/bbkcore/modifyvivo/update_fake && rm -f /data/bbkcore/modifyvivo/update_fake/off && echo 1 > /data/bbkcore/modifyvivo/update_fake/on && chmod 644 /data/bbkcore/modifyvivo/update_fake/on")
             } else {
-                ShellUtils.fastCmd(getRootShell(), "rm -f /data/bbkcore/modifyvivo/update_fake/on && echo 1 > /data/bbkcore/modifyvivo/update_fake/off && chmod 644 /data/bbkcore/modifyvivo/update_fake/off")
+                sh("rm -f /data/bbkcore/modifyvivo/update_fake/on && echo 1 > /data/bbkcore/modifyvivo/update_fake/off && chmod 644 /data/bbkcore/modifyvivo/update_fake/off")
             }
         }
     }
@@ -580,7 +605,7 @@ object ModConfigRepo {
     private const val BLOCK_SCRIPT = "/data/adb/service.d/zz_block_updater.sh"
 
     private fun updaterUid(): Int? = runCatching {
-        val out = ShellUtils.fastCmd(getRootShell(), "dumpsys package " + UPDATER_PKG + " | grep -m1 userId=")
+        val out = sh("dumpsys package " + UPDATER_PKG + " | grep -m1 userId=")
         Regex("userId=(\\d+)").find(out)?.groupValues?.get(1)?.toInt()
     }.getOrNull()
 

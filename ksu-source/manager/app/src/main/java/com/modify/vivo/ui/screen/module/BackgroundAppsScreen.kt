@@ -92,10 +92,18 @@ fun BackgroundAppsScreen() {
                         text = "保存并应用",
                         onClick = {
                             scope.launch {
-                                val selected = checked.filterValues { it }.keys
-                                ModConfigRepo.write("background", "allow.txt", selected.joinToString("\n"))
+                                val selected = checked.filterValues { it }.keys.toList().sorted()
+                                // 一个都没勾 = 明确「不换任何应用」，写一行 "-" 当哨兵。
+                                // 以前写空文件，而宿主把空文件当「全部允许」，
+                                // 结果用户把勾全取消反而变成所有系统应用都套壁纸。
+                                val content = if (selected.isEmpty()) "-" else selected.joinToString("\n")
+                                val ok = ModConfigRepo.write("background", "allow.txt", content)
                                 ModConfigRepo.restartApps("com.android.settings")
-                                status = "已保存 ${selected.size} 个应用"
+                                status = when {
+                                    !ok -> "保存失败（检查 root）"
+                                    selected.isEmpty() -> "已保存：不对任何应用换背景"
+                                    else -> "已保存 ${selected.size} 个应用"
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().padding(16.dp),

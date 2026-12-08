@@ -54,6 +54,12 @@ class ModifyVivoApplication : Application(), ViewModelStoreOwner {
         val superUserViewModel = ViewModelProvider(this)[SuperUserViewModel::class.java]
         superUserViewModel.loadAppList()
 
+        // 后台预热 root shell：这两个 Shell 是阻塞创建的，
+        // 放到主线程第一次用到时才建（如 isFullFeatured()）会把首帧卡住。
+        Thread {
+            runCatching { com.modify.vivo.ui.util.KsuCli.warmUp() }
+        }.apply { isDaemon = true }.start()
+
         val webroot = File(dataDir, "webroot")
         if (!webroot.exists()) {
             webroot.mkdir()

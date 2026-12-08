@@ -117,17 +117,15 @@ object AlphaKit {
     fun hasConfig(): Boolean = levels != null
 
     /** 透明度只对这些包生效，桌面和第三方不得受影响 */
-    fun scopeAllowed(): Boolean = when (Engine.packageName) {
+    fun scopeAllowed(): Boolean = Engine.isPkg(
         "com.android.settings",
         "com.android.contacts",
         "com.android.phone",
         "com.bbk.updater",
-        -> true
-        // com.android.mms **故意排除**：
-        // 它会把列表项/卡片背景强转成自家 Drawable 类型，我们包成 AlphaWrapDrawable
-        // 之后就是 ClassCastException —— 点会话直接崩（真机复现过）。
-        else -> false
-    }
+    )
+    // com.android.mms **故意排除**：
+    // 它会把列表项/卡片背景强转成自家 Drawable 类型，我们包成 AlphaWrapDrawable
+    // 之后就是 ClassCastException —— 点会话直接崩（真机复现过）。
 
     // ---------------------------------------------------------------- 判定
 
@@ -160,6 +158,7 @@ object AlphaKit {
      * @param isDeep 界面档位；null = 自己判断
      * @param fixedPct >= 0 时使用固定值（来自 alpha_map.txt）
      */
+    @Synchronized
     fun apply(view: View, isDeep: Boolean? = null, fixedPct: Int = -1) {
         if (!scopeAllowed()) return
         refresh()
@@ -201,7 +200,12 @@ object AlphaKit {
         // 「声音与振动」页点进去必崩就是这个（VivoRingerModePreference）。
         // 这类背景不改类型，直接改它自己的 alpha。
         if (background is android.graphics.drawable.GradientDrawable) {
-            Guard.protect { background.alpha = (pct * 255 / 100).coerceIn(0, 255) }
+            // 必须 mutate 后再改：Theme 里的 GradientDrawable 实例可能被多个 View 共享，
+            // 直接改会把同屏其它控件一起压暗。
+            Guard.protect {
+                val d = runCatching { background.mutate() }.getOrDefault(background)
+                d.alpha = (pct * 255 / 100).coerceIn(0, 255)
+            }
             wrapped[view] = true
             return
         }

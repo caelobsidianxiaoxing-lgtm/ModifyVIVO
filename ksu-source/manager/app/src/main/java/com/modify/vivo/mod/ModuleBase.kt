@@ -71,16 +71,19 @@ object ModuleRegistry {
             return
         }
         runCatching { com.modify.vivo.mod.engine.RuntimeBootstrap.ensure() }
+
+        // 同一进程可能回调多次（SystemUI/plugin、桌面/卡片插件共用进程）：
+        // 先把包名登记进去，Engine 里的作用域判断（isPkg）才能认全。
+        Engine.registerPackage(packageName)
+        Engine.processName = processName
+        Engine.classLoader = classLoader
+
         val matched = modules.filter { module ->
             val scopes = scopesOf(module)
             "*" in scopes || packageName in scopes
         }
         if (matched.isEmpty()) return
 
-        // 同一进程可能回调多次（SystemUI/plugin），主包名只取第一次
-        if (Engine.packageName.isEmpty()) Engine.packageName = packageName
-        Engine.processName = processName
-        Engine.classLoader = classLoader
         Engine.windowBgEnabled = matched.any { it.windowBackground }
 
         if (matched.any { it.needsMonitors }) {
