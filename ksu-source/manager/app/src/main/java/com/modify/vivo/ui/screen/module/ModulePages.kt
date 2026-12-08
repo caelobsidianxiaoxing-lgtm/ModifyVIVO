@@ -115,10 +115,15 @@ fun BackgroundPageContent(moduleId: String) {
     var winAlpha by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "win_alpha", 100f)) }
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
-    // 预览实时套用：效果 + 纵向位置 + 整体透明度
-    val preview = remember(base, mode, offset, alpha) {
+    // 预览实时套用：裁切比例跟真机屏幕一致（和「应用」时写出的 bg.png 同一个比例），
+    // 效果 + 纵向位置 + 整体透明度都直接作用在这张预览上。
+    val metrics = ksuApp.resources.displayMetrics
+    val screenW = metrics.widthPixels.coerceAtLeast(1)
+    val screenH = metrics.heightPixels.coerceAtLeast(1)
+    val previewAspect = screenW.toFloat() / screenH.toFloat()
+    val preview = remember(base, mode, offset, alpha, screenW, screenH) {
         base?.let {
-            ImageProcessor.process(it, 720, 1440, offset, mode, alpha.toInt())
+            ImageProcessor.process(it, screenW / 2, screenH / 2, offset, mode, alpha.toInt())
         }
     }
 
@@ -134,7 +139,8 @@ fun BackgroundPageContent(moduleId: String) {
 
         if (hasImage) {
             modHeader("预览")
-            modPreview(preview, 0.5f)
+            // 预览的透明度跟着「背景不透明度」走，拖动就能看到变化
+            modPreview(preview, previewAspect, alpha = (winAlpha / 100f).coerceIn(0f, 1f))
         }
 
         modActionRow(
@@ -457,7 +463,6 @@ fun MenuTextPageContent(moduleId: String) {
                     title = original,
                     summary = buildString {
                         append(if (current.isNotEmpty()) "→ $current" else "未修改")
-                        if (currentSummary.isNotEmpty()) append(" · 小字→$currentSummary")
                         if (current.isEmpty() && note.isNotEmpty()) append("（$note）")
                     },
                     onClick = {
@@ -625,15 +630,6 @@ fun MenuTextPageContent(moduleId: String) {
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (originLocked) {
-                        OutlinedTextField(
-                            value = editSummary,
-                            onValueChange = { editSummary = it },
-                            label = { Text("右侧小字改成（留空=不改）") },
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             },
             confirmButton = {
@@ -642,8 +638,6 @@ fun MenuTextPageContent(moduleId: String) {
                     if (origin.isNotEmpty()) {
                         if (editValue.isBlank()) overrides.remove(origin)
                         else overrides[origin] = editValue.trim()
-                        if (editSummary.isBlank()) summaryOverrides.remove(origin)
-                        else summaryOverrides[origin] = editSummary.trim()
                     }
                     editingKey = null
                 }) { Text("确定") }
@@ -1062,7 +1056,7 @@ fun SuperCardPageContent(moduleId: String) {
 
         modHeader("小V记忆卡底图")
         modPreview(memoryCard, 1152f / 1864f)
-        modActionRow(if (memoryCard == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "卡包管理页里的记忆卡（按资源名 bg_memory_card 命中）", {
+        modActionRow(if (memoryCard == null) "默认 · 点这里换图" else "已自定义 · 点这里换图", "卡包管理页里的记忆卡", {
             pickMemory.launch("image/*")
         })
         modActionRow("恢复默认", "删除记忆卡底图", {

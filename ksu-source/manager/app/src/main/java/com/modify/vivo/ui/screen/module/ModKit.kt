@@ -12,6 +12,8 @@ package com.modify.vivo.ui.screen.module
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +21,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -45,11 +49,13 @@ import androidx.compose.ui.unit.sp
 import com.modify.vivo.ui.LocalUiMode
 import kotlinx.coroutines.launch
 import com.modify.vivo.ui.UiMode
+import com.modify.vivo.ui.component.material.ExpressiveToggleButton
 import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.SmallTitle
+
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
@@ -327,6 +333,14 @@ fun modApplyBar(
     }
 }
 
+/**
+ * 多选一：按钮式。
+ *
+ * 一排按钮，点哪个哪个就是选中态，另一个自动回到未选中：
+ *  - Material 风格：ToggleButton 连体按钮组（和「设置 → 颜色模式」那排一样）
+ *  - Miuix 风格：同样的胶囊按钮，用主题色画（深色模式白底黑字，浅色模式反过来）
+ * 4 个选项时自动排成两行，保证原来的长文字（如「顶部渐变（深色）」）不被截断。
+ */
 @Composable
 fun modChoiceRow(
     title: String,
@@ -334,37 +348,76 @@ fun modChoiceRow(
     selected: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val chunkSize = if (options.size <= 3) options.size.coerceAtLeast(1) else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
-        options.forEachIndexed { index, label ->
-            val isSelected = index == selected
+        options.chunked(chunkSize).forEachIndexed { rowIndex, rowOptions ->
+            val startIndex = rowIndex * chunkSize
             if (LocalUiMode.current == UiMode.Miuix) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    ArrowPreference(
-                        title = label,
-                        summary = if (isSelected) "已选择" else "",
-                        onClick = { onSelect(index) },
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    rowOptions.forEachIndexed { i, label ->
+                        val index = startIndex + i
+                        choiceButtonMiuix(
+                            label = label,
+                            selected = index == selected,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelect(index) },
+                        )
+                    }
                 }
             } else {
-                SegmentedColumn {
-                    item {
-                        SegmentedListItem(
-                            onClick = { onSelect(index) },
-                            headlineContent = { Text(label) },
-                            supportingContent = { if (isSelected) Text("已选择") },
-                            trailingContent = {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                    )
-                                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                ) {
+                    rowOptions.forEachIndexed { i, label ->
+                        val index = startIndex + i
+                        ExpressiveToggleButton(
+                            checked = index == selected,
+                            onCheckedChange = { checked -> if (checked) onSelect(index) },
+                            modifier = Modifier.weight(1f),
+                            shapes = when (i) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                rowOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                             },
-                        )
+                        ) {
+                            Text(text = label, fontSize = 13.sp, maxLines = 1)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** Miuix 风格的胶囊单选按钮：选中是主题反色块，未选中只有描边 */
+@Composable
+private fun choiceButtonMiuix(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val ink = colorScheme.onBackground
+    val onInk = colorScheme.surface
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) ink else Color.Transparent)
+            .border(1.dp, ink.copy(alpha = if (selected) 1f else 0.22f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            maxLines = 1,
+            color = if (selected) onInk else ink,
+        )
     }
 }
