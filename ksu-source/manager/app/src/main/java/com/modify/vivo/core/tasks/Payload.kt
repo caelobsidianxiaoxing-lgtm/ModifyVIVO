@@ -325,19 +325,29 @@ class Payload(private val channel: DataSourceChannel) {
         when (dataType) {
             InstallOperation.Type.REPLACE -> {
                 if (!contiguous) {
-                    // 逐 extent 切片写入
-                    var taken = 0
+                    // 逐 extent 切片写入。
+                    // 注意类型：extent.numBlocks 是 protobuf uint64 → Long，
+                    // 和 dataBuffer.capacity()/ByteBuffer.wrap 的 Int 不能直接混算。
+                    var taken = 0L
                     for (extent in dstExtents) {
-                        val chunk = extent.numBlocks * manifest.blockSize
-                        val slice = ByteBuffer.wrap(
-                            dataBuffer.array(),
-                            dataBuffer.arrayOffset() + taken,
-                            minOf(chunk, dataBuffer.capacity() - taken).coerceAtLeast(0),
-                        )
-                        val off = extent.startBlock * manifest.blockSize
-                        outChannel.write(slice, off)
+                        val chunk = extent.numBlocks * manifest.blockSize      // Long
+                        val remain = dataBuffer.capacity().toLong() - taken    // Long
+                        if (remain <= 0L) break
+                        val sliceLen = minOf(chunk, remain).coerceAtLeast(0L).toInt()
+                        if (sliceLen > 0) {
+                            val slice = ByteBuffer.wrap(
+                                dataBuffer.array(),
+                                dataBuffer.arrayOffset() + taken.toInt(),
+                                sliceLen,
+                            )
+                            var pos = extent.startBlock * manifest.blockSize
+                            while (slice.hasRemaining()) {
+                                val n = outChannel.write(slice, pos)
+                                if (n <= 0) break
+                                pos += n
+                            }
+                        }
                         taken += chunk
-                        if (taken >= dataBuffer.capacity()) break
                     }
                 } else {
                     outChannel.write(dataBuffer, outOffset)

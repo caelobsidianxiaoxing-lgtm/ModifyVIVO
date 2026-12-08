@@ -121,12 +121,12 @@ fun BackgroundPageContent(moduleId: String) {
     // 拖一次滑条就重算一次，主线程直接卡住。改成 produceState：
     //  - 计算放到 Dispatchers.Default；
     //  - 参数变化后先等 120ms（produceState 会取消上一次，天然去抖）。
+    //
+    // 注意：本项目这版 Compose 的 produceState 只有「initialValue + key1..key3」
+    // 和「initialValue + vararg keys」两种重载，**命名传 key4 会直接编译失败**，
+    // 所以这里用 vararg 重载、全部位置传参。
     val preview by androidx.compose.runtime.produceState<Bitmap?>(
-        initialValue = null,
-        key1 = base,
-        key2 = mode,
-        key3 = offset,
-        key4 = alpha,
+        null, base, mode, offset, alpha,
     ) {
         val src = base
         if (src == null) {
