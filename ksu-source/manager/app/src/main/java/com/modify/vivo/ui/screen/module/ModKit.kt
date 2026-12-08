@@ -61,12 +61,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 @Composable
 fun modHeader(text: String) {
     if (LocalUiMode.current == UiMode.Miuix) {
-        SmallTitle(text = text, modifier = Modifier.padding(top = 6.dp))
+        SmallTitle(text = text, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
     } else {
         Text(
             text = text,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp, start = 4.dp),
         )
     }
 }
@@ -76,7 +76,8 @@ fun modNote(text: String) {
     Text(
         text = text,
         fontSize = 13.sp,
-        modifier = Modifier.padding(horizontal = 4.dp),
+        lineHeight = 18.sp,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
     )
 }
 

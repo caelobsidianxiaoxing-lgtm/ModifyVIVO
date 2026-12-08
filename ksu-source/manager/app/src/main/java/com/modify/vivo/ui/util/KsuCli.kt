@@ -54,21 +54,8 @@ data class FlashResult(val code: Int, val err: String, val showReboot: Boolean) 
 }
 
 object KsuCli {
-    /**
-     * 两个常驻 root shell（普通 / global mount namespace）。
-     *
-     * 用 `by lazy` 而不是对象初始化时直接建：`object` 的初始化发生在第一次被访问的线程上，
-     * 以前 `Natives.isFullFeatured()` → `rootAvailable()` 在**组合（主线程）**里首次访问，
-     * 就会在主线程同步启动两个 root 进程 —— 首帧卡顿的元凶之一。
-     */
-    val SHELL: Shell by lazy { createRootShell() }
-    val GLOBAL_MNT_SHELL: Shell by lazy { createRootShell(true) }
-
-    /** 由 Application 在后台线程预热，避免第一次用到时阻塞 UI */
-    fun warmUp() {
-        runCatching { SHELL }
-        runCatching { GLOBAL_MNT_SHELL }
-    }
+    val SHELL: Shell = createRootShell()
+    val GLOBAL_MNT_SHELL: Shell = createRootShell(true)
 }
 
 fun getRootShell(globalMnt: Boolean = false): Shell {
@@ -413,24 +400,14 @@ fun installBoot(
     val resolver = ksuApp.contentResolver
 
     val bootFile = bootUri?.let { uri ->
-        val target = File(ksuApp.cacheDir, "boot.img")
-        // openInputStream 可能返回 null（URI 失效/无权限）：
-        // 以前 `this?.copyTo` 静默跳过，然后拿一个 0 字节的 boot.img 去 boot-patch，
-        // 属于「静默刷错」。这里直接报错返回。
-        val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
-        if (stream == null) {
-            onStderr("! 无法读取所选 boot 镜像")
-            return FlashResult(1, "无法读取所选 boot 镜像", false)
+        with(resolver.openInputStream(uri)) {
+            val bootFile = File(ksuApp.cacheDir, "boot.img")
+            bootFile.outputStream().use { output ->
+                this?.copyTo(output)
+            }
+
+            bootFile
         }
-        stream.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        }
-        if (target.length() <= 0L) {
-            target.delete()
-            onStderr("! boot 镜像是空文件")
-            return FlashResult(1, "boot 镜像是空文件", false)
-        }
-        target
     }
 
     var cmd = "boot-patch"
@@ -520,8 +497,6 @@ fun downloadBoot(
         } else {
             image.consume(channel, partition)
         }
-        // 主 channel 以前成功路径没有 close：HTTP 连接/文件句柄会挂到 GC 才释放
-        runCatching { channel.close() }
     } catch (e: Exception) {
         bootFile.delete()
         return FlashResult(-1, e.message ?: "Download failed", false)

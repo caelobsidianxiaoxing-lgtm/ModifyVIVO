@@ -116,26 +116,9 @@ fun BackgroundPageContent(moduleId: String) {
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
 
     // 预览实时套用：效果 + 纵向位置 + 整体透明度
-    //
-    // **不能写在 remember{} 里**：那是组合（主线程）同步裁切 720×1440 位图，
-    // 拖一次滑条就重算一次，主线程直接卡住。改成 produceState：
-    //  - 计算放到 Dispatchers.Default；
-    //  - 参数变化后先等 120ms（produceState 会取消上一次，天然去抖）。
-    //
-    // 注意：本项目这版 Compose 的 produceState 只有「initialValue + key1..key3」
-    // 和「initialValue + vararg keys」两种重载，**命名传 key4 会直接编译失败**，
-    // 所以这里用 vararg 重载、全部位置传参。
-    val preview by androidx.compose.runtime.produceState<Bitmap?>(
-        null, base, mode, offset, alpha,
-    ) {
-        val src = base
-        if (src == null) {
-            value = null
-            return@produceState
-        }
-        kotlinx.coroutines.delay(120)
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching { ImageProcessor.process(src, 720, 1440, offset, mode, alpha.toInt()) }.getOrNull()
+    val preview = remember(base, mode, offset, alpha) {
+        base?.let {
+            ImageProcessor.process(it, 720, 1440, offset, mode, alpha.toInt())
         }
     }
 
@@ -146,7 +129,7 @@ fun BackgroundPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val hasImage = base != null
 
         if (hasImage) {
@@ -256,19 +239,6 @@ fun BackgroundPageContent(moduleId: String) {
                 RANGE_KEYS.forEach { put(it, UiPrefs.bool(moduleId, it, true)) }
             }
         }
-        // 以 ranges.txt 为准回填勾选状态：
-        // 以前只读 UiPrefs，用户删掉某项后重进页面又显示勾着，存的还是旧值。
-        LaunchedEffect(moduleId) {
-            val saved = ModConfigRepo.read(moduleId, "ranges.txt")
-                .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            if (saved.isNotEmpty()) {
-                RANGE_KEYS.forEach { key ->
-                    val on = key in saved
-                    ranges[key] = on
-                    UiPrefs.put(moduleId, key, on)
-                }
-            }
-        }
         listOf(
             "settings_home" to "设置首页",
             "settings_sub" to "设置二级 / 三级页面",
@@ -320,10 +290,9 @@ fun BackgroundPageContent(moduleId: String) {
                 UiPrefs.put(moduleId, "level2", 30f)
                 UiPrefs.put(moduleId, "win_alpha", 100f)
                 scope.launch {
-                    // 「恢复默认」= 把壁纸真正撤掉：删掉已经应用的 bg.png 和原图 src.png。
-                    // 以前只删 src.png、保留 bg.png，引擎读的还是旧 bg.png，
-                    // 用户点了「恢复默认」看到的却是「什么都没变」。
-                    ModConfigRepo.delete(moduleId, "bg.png")
+                    // 「恢复默认」只把**参数**写回默认，不删背景图。
+                    // 以前这里连 bg.png / ranges.txt / window_alpha.txt 一起删，
+                    // 结果重置完整个模块看起来「什么都没了」（用户真机上真踩到了）。
                     ModConfigRepo.delete(moduleId, "src.png")
                     ModConfigRepo.write(moduleId, "alpha.txt", "0")
                     ModConfigRepo.write(moduleId, "window_alpha.txt", "255")
@@ -337,7 +306,7 @@ fun BackgroundPageContent(moduleId: String) {
                     )
                     reloadSource()
                 }
-                status = "已恢复默认：壁纸已移除，重启设置后生效"
+                status = "已恢复默认"
             },
         )
         if (status.isNotEmpty()) modNote(status)
@@ -359,7 +328,7 @@ fun AccountPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modHeader("账号区")
         modNote("顶部两行文字 · 左边头像（自动裁圆）")
         // 头像入口放右侧
@@ -469,7 +438,7 @@ fun MenuTextPageContent(moduleId: String) {
     var editSummary by remember { mutableStateOf("") }
     var originLocked by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("基础一级菜单文字：点任意一条改成你想要的名字，留空则用系统原文")
 
         modHeader("顶部标题")
@@ -730,7 +699,7 @@ fun DeviceInfoPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("左侧大字是这一行的标签，右侧小字是内容；留空保持系统原值")
 
         // 型号名称置顶，只有一项
@@ -845,7 +814,7 @@ fun SystemCardPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("两处都能单独换，应用后重进对应页面查看")
         modSwitchRow(
             title = "启用裁剪",
@@ -924,7 +893,7 @@ fun FingerprintPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("支付时那个液态小弹窗的背景图")
         modPreview(bitmap, 1f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "选一张图作为指纹验证弹窗背景", { picker.launch("image/*") })
@@ -976,7 +945,7 @@ fun DialpadPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("选一张图，自动按 1440×1170 裁切，上半给键区、下半给底部，两块自然衔接")
 
         modHeader("整块底图")
@@ -1059,7 +1028,7 @@ fun SuperCardPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("桌面右下角划出卡包查看效果；记忆卡只在卡包管理页显示，不在这里改")
 
         modHeader("卡包面板背景")
@@ -1124,7 +1093,7 @@ fun ClickAlphaPageContent(moduleId: String) {
     var level2 by remember { mutableFloatStateOf(UiPrefs.float(moduleId, "level2", 30f)) }
     var status by remember { mutableStateOf("") }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("0 = 完全透明（只剩背景图） · 100 = 完全不透明")
         modHeader("预览 · 卡片底色")
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -1220,7 +1189,7 @@ private fun GameSidebarPageContentLegacy(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("侧边栏是悬浮面板：从左边滑出用 left.png，从右边滑出用 right.png，都没配时用 bg.png。改完重开游戏生效。")
         modSwitchRow(
             title = "反色（颜色反转）",
@@ -1359,7 +1328,7 @@ fun StatusTextPageContent(moduleId: String) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("把状态类小字统一改成同一个值，例如全部改成「已开启」")
 
         modHeader("常用状态")
@@ -1454,7 +1423,7 @@ fun RecentsPageContent(moduleId: String) {
     var headerClick by remember { mutableStateOf(UiPrefs.bool(moduleId, "header_click", false)) }
     var status by remember { mutableStateOf("") }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modNote("后台任务卡片：改完重新上滑一次后台生效，不用重启手机。")
 
         modSwitchRow(

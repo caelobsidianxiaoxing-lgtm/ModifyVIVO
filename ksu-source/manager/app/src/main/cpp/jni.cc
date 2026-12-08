@@ -141,19 +141,19 @@ static void fillArrayWithList(JNIEnv *env, jobject list, int *data, int count) {
 extern "C"
 JNIEXPORT jobject JNICALL
 Java_com_modify_vivo_Natives_getAppProfile(JNIEnv *env, jobject, jstring pkg, jint uid) {
-    if (env->GetStringLength(pkg) >= KSU_MAX_PACKAGE_NAME) {
+    if (env->GetStringLength(pkg) > KSU_MAX_PACKAGE_NAME) {
         return nullptr;
     }
 
     p_key_t key = {};
     auto cpkg = env->GetStringUTFChars(pkg, nullptr);
-    strncpy(key, cpkg, sizeof(key) - 1);
+    strcpy(key, cpkg);
     env->ReleaseStringUTFChars(pkg, cpkg);
 
     app_profile profile = {};
     profile.version = KSU_APP_PROFILE_VER;
 
-    strncpy(profile.key, key, sizeof(profile.key) - 1);
+    strcpy(profile.key, key);
     profile.curr_uid = uid;
 
     bool useDefaultProfile = get_app_profile(&profile) != 0;
@@ -263,13 +263,13 @@ Java_com_modify_vivo_Natives_setAppProfile(JNIEnv *env, jobject clazz, jobject p
     if (!key) {
         return false;
     }
-    if (env->GetStringLength((jstring) key) >= KSU_MAX_PACKAGE_NAME) {
+    if (env->GetStringLength((jstring) key) > KSU_MAX_PACKAGE_NAME) {
         return false;
     }
 
     auto cpkg = env->GetStringUTFChars((jstring) key, nullptr);
     p_key_t p_key = {};
-    strncpy(p_key, cpkg, sizeof(p_key) - 1);
+    strcpy(p_key, cpkg);
     env->ReleaseStringUTFChars((jstring) key, cpkg);
 
     auto currentUid = env->GetIntField(profile, currentUidField);
@@ -285,7 +285,7 @@ Java_com_modify_vivo_Natives_setAppProfile(JNIEnv *env, jobject clazz, jobject p
     app_profile p = {};
     p.version = KSU_APP_PROFILE_VER;
 
-    strncpy(p.key, p_key, sizeof(p.key) - 1);
+    strcpy(p.key, p_key);
     p.allow_su = allowSu;
     p.curr_uid = currentUid;
 
@@ -294,7 +294,7 @@ Java_com_modify_vivo_Natives_setAppProfile(JNIEnv *env, jobject clazz, jobject p
         auto templateName = env->GetObjectField(profile, rootTemplateField);
         if (templateName) {
             auto ctemplateName = env->GetStringUTFChars((jstring) templateName, nullptr);
-            strncpy(p.rp_config.template_name, ctemplateName, sizeof(p.rp_config.template_name) - 1);
+            strcpy(p.rp_config.template_name, ctemplateName);
             env->ReleaseStringUTFChars((jstring) templateName, ctemplateName);
         }
 
@@ -312,7 +312,7 @@ Java_com_modify_vivo_Natives_setAppProfile(JNIEnv *env, jobject clazz, jobject p
         p.rp_config.profile.capabilities.effective = capListToBits(env, capabilities);
 
         auto cdomain = env->GetStringUTFChars((jstring) domain, nullptr);
-        strncpy(p.rp_config.profile.selinux_domain, cdomain, sizeof(p.rp_config.profile.selinux_domain) - 1);
+        strcpy(p.rp_config.profile.selinux_domain, cdomain);
         env->ReleaseStringUTFChars((jstring) domain, cdomain);
 
         p.rp_config.profile.namespaces = env->GetIntField(profile, namespacesField);

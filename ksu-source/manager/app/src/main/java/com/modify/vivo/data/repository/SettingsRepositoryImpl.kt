@@ -32,7 +32,6 @@ class SettingsRepositoryImpl : SettingsRepository {
     private companion object {
         private const val INTENT_TOKEN_KEY = "intent_token"
         private val secureRandom = SecureRandom()
-        private val intentTokenLock = Any()
     }
 
     private val prefs by lazy {
@@ -170,16 +169,15 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getBoolean(KEY_USE_SOFT_REBOOT, false)
         set(value) = prefs.edit { putBoolean(KEY_USE_SOFT_REBOOT, value) }
 
-    // get-or-create 必须原子：并发生成两个 token 时，持有旧 token 的深链会被判无效
     override val intentToken: String
-        get() = synchronized(intentTokenLock) {
-            val existing = prefs.getString(INTENT_TOKEN_KEY, null)
-            if (!existing.isNullOrBlank()) return existing
-            val token = ByteArray(32).also(secureRandom::nextBytes)
-                .joinToString(separator = "") { "%02x".format(it) }
-            prefs.edit { putString(INTENT_TOKEN_KEY, token) }
-            token
-        }
+        get() {
+        val existing = prefs.getString(INTENT_TOKEN_KEY, null)
+        if (!existing.isNullOrBlank()) return existing
+        val token = ByteArray(32).also(secureRandom::nextBytes)
+            .joinToString(separator = "") { "%02x".format(it) }
+        prefs.edit { putString(INTENT_TOKEN_KEY, token) }
+        return token
+    }
 
     override suspend fun getSuCompatStatus(): String = getFeatureStatus("su_compat")
 
