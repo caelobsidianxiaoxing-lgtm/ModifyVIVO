@@ -35,8 +35,10 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Text
@@ -136,9 +138,15 @@ private val moduleEntries = listOf(
     ),
     ModuleEntry(
         id = "recents",
-        icon = Icons.Filled.Layers,
+        icon = Icons.Filled.Tune,
         title = "后台任务卡片",
-        summary = "应用名 / 锁图标 / 清除栏 / 圆角 / 层叠",
+        summary = "仿苹果后台：应用名 / 锁 / 清除栏 / 圆角 / 层叠 / 日志",
+    ),
+    ModuleEntry(
+        id = "searchdock",
+        icon = Icons.Filled.Search,
+        title = "搜索坞",
+        summary = "SearchDock：模糊 / 间距 / 面板颜色 / 图标与文字",
     ),
 )
 

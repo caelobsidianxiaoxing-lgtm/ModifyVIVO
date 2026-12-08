@@ -62,6 +62,7 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
             "fingerprint" -> FingerprintPageContent(moduleId)
             "dialpad" -> DialpadPageContent(moduleId)
             "recents" -> RecentsPageContent(moduleId)
+            "searchdock" -> SearchDockPageContent(moduleId)
             else -> BackgroundPageContent(moduleId)
         }
     }
@@ -98,9 +99,9 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp),
                 ) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     page()
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
             }
         }
@@ -123,10 +124,10 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
                         .padding(innerPadding)
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
                     page()
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
             }
         }
