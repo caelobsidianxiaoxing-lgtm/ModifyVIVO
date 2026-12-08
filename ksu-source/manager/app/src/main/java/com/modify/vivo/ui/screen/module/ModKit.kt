@@ -346,8 +346,8 @@ fun modChoiceRow(
     title: String,
     options: List<String>,
     selected: Int,
-    onSelect: (Int) -> Unit,
     summary: String = "",
+    onSelect: (Int) -> Unit,
 ) {
     val chunkSize = if (options.size <= 3) options.size.coerceAtLeast(1) else 2
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
