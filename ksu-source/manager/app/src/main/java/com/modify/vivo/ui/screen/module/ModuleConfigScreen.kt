@@ -99,9 +99,9 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp),
                 ) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                     page()
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(40.dp))
                 }
             }
         }
@@ -124,10 +124,10 @@ fun ModuleConfigScreen(moduleId: String, title: String) {
                         .padding(innerPadding)
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                 ) {
                     page()
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(40.dp))
                 }
             }
         }
