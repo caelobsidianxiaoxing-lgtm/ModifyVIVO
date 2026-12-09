@@ -1,22 +1,22 @@
 package com.modify.vivo.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.modify.vivo.data.repository.SettingsRepository
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
-import com.modify.vivo.mod.config.ModConfigRepo
 import com.modify.vivo.ui.UiMode
-import com.modify.vivo.ui.screen.settings.PageScaleOptions
 import com.modify.vivo.ui.screen.settings.SettingsUiState
 import com.modify.vivo.ui.theme.ColorMode
 
+/**
+ * 纯 UI：只管界面偏好，不写任何配置文件、不做注入。
+ *
+ * 注意：改「界面风格」或「Monet」时必须同时改写 color_mode，
+ * 否则 MainActivity 监听的键没变，主题不会重建（这是之前踩过的坑）。
+ */
 class SettingsViewModel : ViewModel() {
 
     private val repo: SettingsRepository = SettingsRepositoryImpl()
@@ -25,14 +25,7 @@ class SettingsViewModel : ViewModel() {
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     fun refresh() {
-        viewModelScope.launch {
-            val noShot = withContext(Dispatchers.IO) { ModConfigRepo.isNoShotEnabled() }
-            val blocked = withContext(Dispatchers.IO) { ModConfigRepo.isUpdaterBlocked() }
-            val paused = withContext(Dispatchers.IO) { ModConfigRepo.isAllPaused() }
-            _uiState.update {
-                readUiState().copy(noShot = noShot, blockUpdater = blocked, allPaused = paused)
-            }
-        }
+        _uiState.value = readUiState()
     }
 
     private fun readUiState() = SettingsUiState(
@@ -51,12 +44,12 @@ class SettingsViewModel : ViewModel() {
         enableSwipeDismiss = repo.enableSwipeDismiss,
         pagerInterceptionMode = repo.pagerInterceptionMode,
         moduleDescriptionMaxLines = repo.moduleDescriptionMaxLines,
+        noShot = repo.uiNoShot,
+        blockUpdater = repo.uiBlockUpdater,
+        allPaused = repo.uiAllPaused,
     )
 
     // ------------------------------------------------------------ 界面风格 / 主题
-    //
-    // 这几个函数必须和原版逻辑一致：改「界面风格」或「Monet」时**同时**改写 color_mode，
-    // 否则主题不会重建（color_mode 才是 MainActivity 监听的那个键）。
 
     fun setUiModeIndex(index: Int) {
         setUiMode(if (index == 1) UiMode.Material.value else UiMode.Miuix.value)
@@ -107,7 +100,6 @@ class SettingsViewModel : ViewModel() {
         _uiState.update { it.copy(themeMode = mode.value) }
     }
 
-    /** 开关 Monet 时必须同步把 color_mode 在 MONET_* / 非 MONET_* 之间搬移，否则界面不会重建 */
     fun setMiuixMonet(enabled: Boolean) {
         val currentThemeMode = repo.themeMode
         val colorMode = ColorMode.fromValue(currentThemeMode)
@@ -137,10 +129,6 @@ class SettingsViewModel : ViewModel() {
     }
 
     // ------------------------------------------------------------ 外观 / 交互
-
-    fun setPageScaleIndex(index: Int) {
-        setPageScale(PageScaleOptions.getOrElse(index) { 1.0f })
-    }
 
     fun setPageScale(value: Float) {
         repo.pageScale = value
@@ -193,23 +181,20 @@ class SettingsViewModel : ViewModel() {
         _uiState.update { it.copy(moduleDescriptionMaxLines = value) }
     }
 
-    // ------------------------------------------------------------ 注入开关
+    // ------------------------------------------------------------ 纯 UI 开关（不生效）
 
     fun setNoShot(value: Boolean) {
+        repo.uiNoShot = value
         _uiState.update { it.copy(noShot = value) }
-        viewModelScope.launch(Dispatchers.IO) { ModConfigRepo.setNoShot(value) }
     }
 
     fun setBlockUpdater(value: Boolean) {
+        repo.uiBlockUpdater = value
         _uiState.update { it.copy(blockUpdater = value) }
-        viewModelScope.launch(Dispatchers.IO) { ModConfigRepo.setBlockUpdater(value) }
     }
 
     fun setAllPaused(value: Boolean) {
+        repo.uiAllPaused = value
         _uiState.update { it.copy(allPaused = value) }
-        viewModelScope.launch(Dispatchers.IO) {
-            ModConfigRepo.setAllPaused(value)
-            if (!value) ModConfigRepo.ensureRootDir()
-        }
     }
 }

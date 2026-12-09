@@ -159,12 +159,12 @@ fun ModulePager(
     when (LocalUiMode.current) {
         UiMode.Miuix -> ModulePlaceholderMiuix(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { id, title -> navigator.push(Route.ModuleConfig(id, title)) },
+            onRowClick = { _, _ -> /* 纯 UI 版本：这里暂不接任何功能 */ },
         )
 
         UiMode.Material -> ModulePlaceholderMaterial(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { id, title -> navigator.push(Route.ModuleConfig(id, title)) },
+            onRowClick = { _, _ -> /* 纯 UI 版本：这里暂不接任何功能 */ },
         )
     }
 }

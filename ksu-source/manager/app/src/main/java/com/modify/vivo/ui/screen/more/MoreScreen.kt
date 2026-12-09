@@ -97,14 +97,6 @@ fun MorePager(
     val mainState = LocalMainPagerState.current
     val uiMode = LocalUiMode.current
 
-    val rows = listOf(
-        MoreRowData(
-            icon = Icons.Filled.Settings,
-            title = "设置",
-            summary = "外观、日志与重启选项",
-            onClick = { mainState.animateToPage(3) },
-        ),
-    )
 
     val content: @Composable () -> Unit = {
         Column(
@@ -112,70 +104,11 @@ fun MorePager(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (uiMode == UiMode.Miuix) 12.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(8.dp))
 
-            if (uiMode == UiMode.Miuix) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        rows.forEachIndexed { index, row ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { row.onClick?.invoke() }
-                                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MiuixIcon(
-                                    imageVector = row.icon,
-                                    contentDescription = null,
-                                    tint = colorScheme.onBackground,
-                                    modifier = Modifier.padding(end = 12.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = row.title,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = row.summary,
-                                        fontSize = 13.sp,
-                                        color = colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                                MiuixIcon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = colorScheme.onBackground,
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                SegmentedColumn {
-                    rows.forEach { row ->
-                        item {
-                            SegmentedListItem(
-                                onClick = { row.onClick?.invoke() },
-                                headlineContent = { Text(row.title) },
-                                supportingContent = { Text(row.summary) },
-                                leadingContent = { Icon(row.icon, contentDescription = null) },
-                                trailingContent = {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
 
-            SmallTitle(text = "待完成功能", modifier = Modifier.padding(top = 6.dp))
 
             if (uiMode == UiMode.Miuix) {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -290,7 +223,7 @@ fun CustomizeScreen() {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (uiMode == UiMode.Miuix) 12.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(8.dp))
             if (uiMode == UiMode.Miuix) {

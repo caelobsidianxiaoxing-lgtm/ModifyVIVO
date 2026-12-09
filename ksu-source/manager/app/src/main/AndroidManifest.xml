@@ -4,7 +4,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
@@ -29,26 +28,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- 注入回执：被注入的进程往这里 insert 一次，管理器读自己的 SharedPreferences 即可 -->
-        <provider
-            android:name=".hook.PingProvider"
-            android:authorities="com.modify.vivo.lsp_ping"
-            android:exported="true" />
-
-        <!-- ========== LSPosed 模块声明 ========== -->
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:value="ModifyVIVO —— 设置 / 桌面 / 系统应用 的界面自定义（LSPosed 模块）" />
-        <meta-data
-            android:name="xposedminversion"
-            android:value="93" />
-        <meta-data
-            android:name="xposedscope"
-            android:resource="@array/xposed_scope" />
     </application>
 
 </manifest>

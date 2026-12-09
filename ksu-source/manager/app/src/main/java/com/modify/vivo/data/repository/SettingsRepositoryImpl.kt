@@ -79,4 +79,18 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var moduleDescriptionMaxLines: Int
         get() = prefs.getInt("module_description_max_lines", 4)
         set(value) = prefs.edit { putInt("module_description_max_lines", value) }
+
+    // ---- 纯 UI 开关：只存偏好，不做任何系统改动 ----
+
+    override var uiNoShot: Boolean
+        get() = prefs.getBoolean("ui_no_shot", false)
+        set(value) = prefs.edit { putBoolean("ui_no_shot", value) }
+
+    override var uiBlockUpdater: Boolean
+        get() = prefs.getBoolean("ui_block_updater", false)
+        set(value) = prefs.edit { putBoolean("ui_block_updater", value) }
+
+    override var uiAllPaused: Boolean
+        get() = prefs.getBoolean("ui_all_paused", false)
+        set(value) = prefs.edit { putBoolean("ui_all_paused", value) }
 }

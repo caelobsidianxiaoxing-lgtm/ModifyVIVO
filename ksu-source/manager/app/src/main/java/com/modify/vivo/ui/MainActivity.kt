@@ -63,7 +63,6 @@ import com.modify.vivo.ui.navigation3.rememberNavigator
 import com.modify.vivo.ui.screen.about.AboutScreen
 import com.modify.vivo.ui.screen.colorpalette.ColorPaletteScreen
 import com.modify.vivo.ui.screen.home.HomePager
-import com.modify.vivo.ui.screen.module.ModuleConfigScreen
 import com.modify.vivo.ui.screen.module.ModulePager
 import com.modify.vivo.ui.screen.more.MorePager
 import com.modify.vivo.ui.screen.settings.SettingPager
@@ -176,9 +175,6 @@ class MainActivity : ComponentActivity() {
                             entry<Route.Settings>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
-                            entry<Route.ModuleConfig>(swipeDismiss = swipeDismiss) { key ->
-                                ModuleConfigScreen(key.moduleId, key.title)
-                            }
                         }
                     }
 

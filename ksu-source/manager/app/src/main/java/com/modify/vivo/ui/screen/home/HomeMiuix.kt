@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -214,17 +215,8 @@ private fun MiuixEnvCard(state: HomeUiState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column {
             MiuixInfoRow(Icons.Rounded.Security, "SELinux 状态", state.systemInfo.selinuxStatus)
-            MiuixInfoRow(Icons.Rounded.Payments, "配置目录", if (state.configDirReady) "已就绪（0755）" else "不存在或权限不对")
-            MiuixInfoRow(
-                Icons.Rounded.BugReport,
-                "注入状态",
-                when {
-                    state.injectedProcessCount > 0 -> "已注入 ${state.injectedProcessCount} 个进程（最近：${state.lastInjectedPackage}）"
-                    state.lspInjected -> "已注入本进程"
-                    state.lspFrameworkInstalled -> "框架已装，但没有进程回执：确认模块已启用并勾了作用域"
-                    else -> "未装 LSP 框架"
-                },
-            )
+            MiuixInfoRow(Icons.Rounded.BugReport, "LSP 框架", state.lspSummary)
+            MiuixInfoRow(Icons.Rounded.Tune, "Root 状态", if (state.rootAvailable) "已获取 root" else "未获取 root（只读模式）")
         }
     }
 }

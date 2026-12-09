@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -98,7 +100,7 @@ fun SettingPagerMiuix(
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SwitchPreference(
                                 title = "强制截屏",
-                                summary = "允许截图/录屏包含 FLAG_SECURE 窗口，重开目标应用生效",
+                                summary = "允许截图/录屏包含 FLAG_SECURE 窗口（仅界面）",
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.VisibilityOff,
@@ -112,7 +114,7 @@ fun SettingPagerMiuix(
                             )
                             SwitchPreference(
                                 title = "禁止系统升级联网",
-                                summary = "断掉升级器的网络，查不到新版本就不会有红点",
+                                summary = "断掉升级器的网络，查不到新版本就不会有红点（仅界面）",
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.SystemUpdateAlt,
@@ -126,10 +128,10 @@ fun SettingPagerMiuix(
                             )
                             SwitchPreference(
                                 title = "暂停全部注入",
-                                summary = "开启后所有 Hook 停止工作，重开目标应用生效",
+                                summary = "开启后所有 Hook 停止工作（仅界面）",
                                 startAction = {
                                     Icon(
-                                        Icons.Rounded.Block,
+                                        Icons.Rounded.PauseCircle,
                                         modifier = Modifier.padding(end = 6.dp),
                                         contentDescription = null,
                                         tint = colorScheme.onBackground,
@@ -138,9 +140,6 @@ fun SettingPagerMiuix(
                                 checked = uiState.allPaused,
                                 onCheckedChange = actions.onSetAllPaused,
                             )
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(
                                 title = "打开原生 Android 设置",
                                 summary = "跳转到系统原生设置界面",
@@ -154,9 +153,6 @@ fun SettingPagerMiuix(
                                 },
                                 onClick = { runCatching { SettingsLauncher.open(context) } },
                             )
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
                             OverlayDropdownPreference(
                                 title = "界面风格",
                                 summary = "Miuix 或 Material3 Expressive",
@@ -185,10 +181,6 @@ fun SettingPagerMiuix(
                                 },
                                 onClick = actions.onOpenTheme,
                             )
-                        }
-
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(
                                 title = "关于",
                                 summary = "版本信息与开源许可",

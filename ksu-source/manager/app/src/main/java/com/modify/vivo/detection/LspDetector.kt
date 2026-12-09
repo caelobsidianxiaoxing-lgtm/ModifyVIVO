@@ -1,25 +1,17 @@
 package com.modify.vivo.detection
 
-import android.os.Process
-import android.util.Log
-import com.modify.vivo.appCtx
-import java.io.File
+import com.modify.vivo.util.RootShell
 
 /**
- * LSP 框架检测工具类（注入层已删，但检测逻辑保留）
+ * LSP 框架检测（只检测，不注入）。
  *
- * 「可用」只认一件事：LSPosed/LSPatch 真的把模块注入到了本应用进程里 ——
- * 判定方式是注入入口在注入时把当前 pid 写进 files/lsp_injected.pid，
- * 本类读取该文件并比对进程 pid。没注入时永远对不上，不会误报。
+ * 本版本不做任何 hook，所以「检测」只回答两个问题：
+ *   1. LSPosed / LSPatch 管理器装了没（PackageManager 可查，不需要 root）
+ *   2. 守护进程在不在跑（要读 /data/adb/lspd，必须 root）
  *
- * 注意：本版本没有注入层（mod/、hook/ 已删），所以正常情况下恒为 false，
- * 这套逻辑留着是为了以后接回注入层时直接可用。
+ * 原来那套「本进程是否被注入」依赖注入层写 pid 标记，本版本没有注入层，已移除。
  */
 object LspDetector {
-    private const val TAG = "LspDetector"
-
-    /** 与注入层约定的标记文件名（原 ModifyVivoHook.MARKER_NAME） */
-    const val MARKER_NAME = "lsp_injected.pid"
 
     private val MANAGER_PACKAGES = listOf(
         "org.lsposed.manager",
@@ -27,27 +19,18 @@ object LspDetector {
         "org.lsposed.lspatch",
     )
 
-    /** 标记文件内容 == 当前进程 pid，说明模块已注入本进程 */
-    fun isLspInjected(): Boolean {
-        return try {
-            val file = File(appCtx.filesDir, MARKER_NAME)
-            if (!file.exists()) return false
-            val recordedPid = file.readText().trim().toIntOrNull() ?: return false
-            recordedPid == Process.myPid()
-        } catch (e: Throwable) {
-            Log.w(TAG, "read injection marker failed", e)
-            false
-        }
-    }
-
-    /** 框架本体是否已安装（只用于展示，不代表已注入） */
     fun isLspFrameworkInstalled(): Boolean = try {
-        val pm = appCtx.packageManager
+        val pm = com.modify.vivo.appCtx.packageManager
         MANAGER_PACKAGES.any { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }
-    } catch (e: Exception) {
+    } catch (_: Throwable) {
         false
     }
 
-    /** 已注入才视为可用 */
-    fun isLspAvailable(): Boolean = isLspInjected()
+    fun isDaemonRunning(): Boolean = runCatching {
+        val hasDir = RootShell.exec("[ -d /data/adb/lspd ] && echo 1 || echo 0").trim() == "1"
+        if (!hasDir) return@runCatching false
+        RootShell.exec("pidof lspd").trim().isNotEmpty()
+    }.getOrDefault(false)
+
+    fun isLspAvailable(): Boolean = isLspFrameworkInstalled() || isDaemonRunning()
 }

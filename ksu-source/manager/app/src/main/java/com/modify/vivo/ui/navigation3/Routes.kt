@@ -16,11 +16,6 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object Main : Route
 
-    /** 某个功能模块的配置页（moduleId 同时是 /data/bbkcore/modifyvivo 下的目录名） */
-    @Parcelize
-    @Serializable
-    data class ModuleConfig(val moduleId: String, val title: String) : Route
-
     @Parcelize
     @Serializable
     data object About : Route

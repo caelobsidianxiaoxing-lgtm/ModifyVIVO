@@ -14,6 +14,9 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -78,7 +81,7 @@ fun SettingPagerMaterial(
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.VisibilityOff,
                         title = "强制截屏",
-                        summary = "允许截图/录屏包含 FLAG_SECURE 窗口，重开目标应用生效",
+                        summary = "允许截图/录屏包含 FLAG_SECURE 窗口（仅界面）",
                         checked = uiState.noShot,
                         onCheckedChange = actions.onSetNoShot,
                     )
@@ -86,23 +89,19 @@ fun SettingPagerMaterial(
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.SystemUpdateAlt,
                         title = "禁止系统升级联网",
-                        summary = "断掉升级器的网络，查不到新版本就不会有红点",
+                        summary = "断掉升级器的网络，查不到新版本就不会有红点（仅界面）",
                         checked = uiState.blockUpdater,
                         onCheckedChange = actions.onSetBlockUpdater,
                     )
                 }, {
                     SegmentedSwitchItem(
-                        icon = Icons.Rounded.Block,
+                        icon = Icons.Rounded.PauseCircle,
                         title = "暂停全部注入",
-                        summary = "开启后所有 Hook 停止工作，重开目标应用生效",
+                        summary = "开启后所有 Hook 停止工作（仅界面）",
                         checked = uiState.allPaused,
                         onCheckedChange = actions.onSetAllPaused,
                     )
-                }),
-            )
-
-            SegmentedColumn(
-                content = listOf({
+                }, {
                     SegmentedListItem(
                         onClick = { runCatching { SettingsLauncher.open(context) } },
                         headlineContent = { Text("打开原生 Android 设置") },
@@ -112,11 +111,7 @@ fun SettingPagerMaterial(
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                         },
                     )
-                }),
-            )
-
-            SegmentedColumn(
-                content = listOf({
+                }, {
                     SegmentedDropdownItem(
                         icon = Icons.Rounded.DisplaySettings,
                         title = "界面风格",
@@ -135,11 +130,7 @@ fun SettingPagerMaterial(
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                         },
                     )
-                }),
-            )
-
-            SegmentedColumn(
-                content = listOf({
+                }, {
                     SegmentedListItem(
                         onClick = actions.onOpenAbout,
                         headlineContent = { Text("关于") },

@@ -13,28 +13,27 @@ data class SystemInfo(
 )
 
 /**
- * Active   两个都工作（root + LSP 注入都在）
+ * Active   两个都在（root + LSP 框架都在）
  * Limited  只有一个
  * Inactive 都没有
  */
 enum class SystemStatusLevel { Active, Limited, Inactive }
 
+/**
+ * 纯 UI 版本：这里只做「检测」，不做任何注入。
+ */
 @Immutable
 data class HomeUiState(
     val systemInfo: SystemInfo = SystemInfo(),
-    /** libsu 能不能拿到 root（写 /data/bbkcore 必需） */
+    /** libsu 能不能拿到 root */
     val rootAvailable: Boolean = false,
-    /** 本进程是否真的被 LSPosed 注入（读注入层写的标记文件） */
-    val lspInjected: Boolean = false,
-    /** 只是装了 LSP 管理器，不代表注入了 */
+    /** LSPosed 管理器是否装了 */
     val lspFrameworkInstalled: Boolean = false,
-    /** 收到过回执的进程数（注入层 ping 过来的） */
-    val injectedProcessCount: Int = 0,
-    /** 最近一次回执的包名 */
-    val lastInjectedPackage: String = "",
-    /** /data/bbkcore/modifyvivo 是否存在且 0755 */
-    val configDirReady: Boolean = false,
+    /** LSPosed 守护进程是否在跑（需要 root 才能看） */
+    val lspDaemonRunning: Boolean = false,
 ) {
+    val hasLsp: Boolean get() = lspFrameworkInstalled || lspDaemonRunning
+
     val level: SystemStatusLevel
         get() = when {
             rootAvailable && hasLsp -> SystemStatusLevel.Active
@@ -42,11 +41,16 @@ data class HomeUiState(
             else -> SystemStatusLevel.Inactive
         }
 
-    /** 注入是否真的在工作（自己进程被注入，或者别的进程回过执） */
-    val hasLsp: Boolean get() = lspInjected || injectedProcessCount > 0
-
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
+
+    val lspSummary: String
+        get() = when {
+            lspFrameworkInstalled && lspDaemonRunning -> "LSPosed 已安装，守护进程运行中"
+            lspFrameworkInstalled -> "LSPosed 已安装，守护进程未运行"
+            lspDaemonRunning -> "检测到 LSP 守护进程，但没找到管理器"
+            else -> "未检测到 LSP 框架"
+        }
 }
 
 @Immutable

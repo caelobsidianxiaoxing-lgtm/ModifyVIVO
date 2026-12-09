@@ -95,8 +95,6 @@ android {
 }
 
 dependencies {
-    // Xposed API 只编译期引用，运行时由 LSPosed 提供
-    compileOnly(files("libs/xposed-api.jar"))
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)

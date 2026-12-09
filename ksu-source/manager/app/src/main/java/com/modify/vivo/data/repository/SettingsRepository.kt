@@ -21,4 +21,9 @@ interface SettingsRepository {
     var navigationRailExpanded: Boolean
     var pageScale: Float
     var moduleDescriptionMaxLines: Int
+
+    // ---- 纯 UI 开关（不做任何系统改动，只记本地偏好）----
+    var uiNoShot: Boolean
+    var uiBlockUpdater: Boolean
+    var uiAllPaused: Boolean
 }
