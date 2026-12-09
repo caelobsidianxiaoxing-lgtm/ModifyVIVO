@@ -91,6 +91,7 @@ fun HomePagerMaterial(
             Spacer(Modifier.height(4.dp))
             MaterialStatusCard(state)
             MaterialInfoCard(state)
+            MaterialEnvCard(state)
             SegmentedColumn(
                 content = listOf({
                     SegmentedListItem(
@@ -99,7 +100,10 @@ fun HomePagerMaterial(
                         supportingContent = { Text("如何安装、界面怎么改") },
                         leadingContent = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                     )
-                }, {
+                }),
+            )
+            SegmentedColumn(
+                content = listOf({
                     SegmentedListItem(
                         onClick = { showDonate = true },
                         headlineContent = { Text("打赏") },
@@ -176,45 +180,47 @@ private fun MaterialStatusCard(state: HomeUiState) {
 @Composable
 private fun MaterialInfoCard(state: HomeUiState) {
     val info = state.systemInfo
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-            MaterialInfoRow(Icons.Rounded.Tag, "管理器版本", info.managerVersion)
-            MaterialInfoRow(Icons.Rounded.Memory, "内核版本", info.kernelVersion)
-            MaterialInfoRow(Icons.Rounded.Smartphone, "设备型号", info.deviceModel)
-            MaterialInfoRow(Icons.Rounded.Fingerprint, "系统指纹", info.fingerprint)
-            MaterialInfoRow(Icons.Rounded.Security, "SELinux 状态", info.selinuxStatus)
-            MaterialInfoRow(Icons.Rounded.Terminal, "LSP 权限", state.lspSummary)
-            MaterialInfoRow(
-                Icons.Rounded.Tune,
-                "Root 状态",
-                if (state.rootAvailable) "已获取 root" else "未获取 root",
-            )
-        }
-    }
+    val rows = listOf(
+        Triple(Icons.Rounded.Tag, "管理器版本", info.managerVersion),
+        Triple(Icons.Rounded.Memory, "内核版本", info.kernelVersion),
+        Triple(Icons.Rounded.Smartphone, "设备型号", info.deviceModel),
+        Triple(Icons.Rounded.Fingerprint, "系统指纹", info.fingerprint),
+    )
+    SegmentedColumn(
+        content = rows.map { (icon, title, value) ->
+            {
+                SegmentedListItem(
+                    onClick = null,
+                    headlineContent = { Text(title) },
+                    supportingContent = { Text(value.ifBlank { "—" }) },
+                    leadingContent = { Icon(icon, contentDescription = null) },
+                )
+            }
+        },
+    )
 }
 
 @Composable
-private fun MaterialInfoRow(icon: ImageVector, title: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            contentDescription = title,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(value.ifBlank { "—" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+private fun MaterialEnvCard(state: HomeUiState) {
+    val rows = listOf(
+        Triple(Icons.Rounded.Security, "SELinux 状态", state.systemInfo.selinuxStatus),
+        Triple(Icons.Rounded.Terminal, "LSP 权限", state.lspSummary),
+        Triple(
+            Icons.Rounded.Tune,
+            "Root 状态",
+            if (state.rootAvailable) "已获取 root" else "未获取 root",
+        ),
+    )
+    SegmentedColumn(
+        content = rows.map { (icon, title, value) ->
+            {
+                SegmentedListItem(
+                    onClick = null,
+                    headlineContent = { Text(title) },
+                    supportingContent = { Text(value.ifBlank { "—" }) },
+                    leadingContent = { Icon(icon, contentDescription = null) },
+                )
+            }
+        },
+    )
 }

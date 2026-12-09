@@ -16,7 +16,7 @@ enum class SystemStatusLevel { Active, Limited, Inactive }
 
 /**
  * 纯 UI + 检测。判定链条：
- *   已登记（LSPosed 里有本模块）→ 已授权（勾了作用域）→ 已注入（进程真的加载了我们的入口，有回执）
+ *   已登记（LSPosed 里有本模块）→ 已授权（勾了作用域）→ 已注入（进程真的加载了入口，有回执）
  */
 @Immutable
 data class HomeUiState(
@@ -25,15 +25,12 @@ data class HomeUiState(
     val lspFrameworkInstalled: Boolean = false,
     val lspModuleRegistered: Boolean = false,
     val lspScopeCount: Int = 0,
-    /** 推荐作用域（设置）有没有被勾上 */
     val lspSettingsScoped: Boolean = false,
-    /** 收到过注入回执（真的注入了） */
     val lspInjected: Boolean = false,
     val injectedProcessCount: Int = 0,
     val lastInjectedPackage: String = "",
     val lspDaemonRunning: Boolean = false,
 ) {
-    /** LSP 一侧算不算就绪：有回执最硬，否则退而看授权 */
     val hasLsp: Boolean get() = lspInjected || (lspModuleRegistered && lspScopeCount > 0)
 
     val level: SystemStatusLevel
@@ -57,20 +54,17 @@ data class HomeUiState(
 
     val statusTitle: String
         get() = when (level) {
-            SystemStatusLevel.Active -> "正常工作"
-            SystemStatusLevel.Limited -> if (rootAvailable) "仅 Root" else "仅 LSP"
-            SystemStatusLevel.Inactive -> "未生效"
+            SystemStatusLevel.Active -> "静默注入 掌控全域"
+            SystemStatusLevel.Limited -> "给权限你给我给好了呀！"
+            SystemStatusLevel.Inactive -> "NO NO NO 你这个老牧师的东西"
         }
 
     val statusSummary: String
         get() = when (level) {
-            SystemStatusLevel.Active -> "Root 与 LSP 注入都已就绪"
-            SystemStatusLevel.Limited -> if (rootAvailable) {
-                "Root 已就绪，LSP 权限未生效"
-            } else {
-                "LSP 已就绪，Root 未就绪"
-            }
-            SystemStatusLevel.Inactive -> "既没有 Root，也没有 LSP"
+            SystemStatusLevel.Active -> "Hook 已激活 · 自由即刻生效"
+            SystemStatusLevel.Limited ->
+                if (rootAvailable) "我记得我还有个老色批 ^LSP^ 兄弟" else "不给超级用户是怕我格你机吗？"
+            SystemStatusLevel.Inactive -> "恭喜你 你成功被我开除了！"
         }
 }
 
