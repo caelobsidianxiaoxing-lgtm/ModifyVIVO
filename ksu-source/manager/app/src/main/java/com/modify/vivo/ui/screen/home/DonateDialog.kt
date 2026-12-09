@@ -27,7 +27,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 /**
  * 打赏弹窗：显示收款码。
  *
- * 图片在 `res/drawable/donate_qr.xml`（现在是占位图），
+ * 图片在 `res/drawable/donate_qr.png`（现在是占位图），
  * 换成自己的收款码（同名覆盖，建议 512x512 PNG）即可。
  */
 @Composable
