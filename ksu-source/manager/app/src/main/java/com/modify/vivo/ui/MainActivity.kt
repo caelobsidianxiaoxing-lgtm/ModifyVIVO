@@ -80,7 +80,6 @@ import com.modify.vivo.ui.screen.colorpalette.ColorPaletteScreen
 import com.modify.vivo.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.modify.vivo.ui.screen.flash.FlashScreen
 import com.modify.vivo.ui.screen.home.HomePager
-import com.modify.vivo.ui.screen.module.BackgroundAppsScreen
 import com.modify.vivo.ui.screen.module.ModuleConfigScreen
 import com.modify.vivo.ui.screen.more.MorePager
 import com.modify.vivo.ui.screen.module.ModuleDetailPlaceholderScreen

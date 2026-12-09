@@ -229,7 +229,6 @@ private fun modEditDialog(
 @Composable
 fun BackgroundPageContent(moduleId: String) {
     val scope = rememberCoroutineScope()
-    val navigator = com.modify.vivo.ui.navigation3.LocalNavigator.current
     val (source, reloadSource) = rememberImage(moduleId, "src.png")
     // 兼容只存过成品 bg.png 的情况：用它当预览底图
     val (savedBg, _) = rememberImage(moduleId, "bg.png")
@@ -357,12 +356,6 @@ fun BackgroundPageContent(moduleId: String) {
             }
         }
 
-        modActionRow(
-            title = "背景覆盖应用",
-            summary = "勾选需要换背景的系统应用（可全选）",
-            onClick = { navigator.push(com.modify.vivo.ui.navigation3.Route.BackgroundApps) },
-        )
-
         modHeader("背景覆盖范围")
         val RANGE_KEYS = listOf(
             "settings_home", "settings_sub", "updater",
@@ -465,7 +458,6 @@ fun AccountPageContent(moduleId: String) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         modHeader("账号区")
-        modNote("顶部两行文字 · 左边头像（自动裁圆）")
         // 头像入口放右侧
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -574,7 +566,6 @@ fun MenuTextPageContent(moduleId: String) {
     var originLocked by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("基础一级菜单文字：点任意一条改成你想要的名字，留空则用系统原文")
 
         modHeader("顶部标题")
         modTextFieldRow("标题", topTitle, "默认：设置") {
@@ -767,7 +758,6 @@ fun DeviceInfoPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("左侧大字是这一行的标签，右侧小字是内容；留空保持系统原值")
 
         // 型号名称置顶，只有一项
         modHeader("型号名称")
@@ -882,7 +872,6 @@ fun SystemCardPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("两处都能单独换，应用后重进对应页面查看")
         modSwitchRow(
             title = "启用裁剪",
             summary = "关闭后使用原图，不按卡片比例裁切",
@@ -961,7 +950,6 @@ fun FingerprintPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("支付时那个液态小弹窗的背景图")
         modPreview(bitmap, 1f, cornerRadius = (8 * radius).dp)
         modActionRow("选择图片", "选一张图作为指纹验证弹窗背景", { picker.launch("image/*") })
         modChoiceRow("圆角", listOf("直角", "小圆角", "中圆角", "大圆角"), radius) {
@@ -1013,7 +1001,6 @@ fun DialpadPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("选一张图，自动按 1440×1170 裁切，上半给键区、下半给底部，两块自然衔接")
 
         modHeader("整块底图")
         modPreview(rememberImage(moduleId, "bg.png").first, 1440f / 1170f)
@@ -1097,7 +1084,6 @@ fun SuperCardPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("桌面右下角划出卡包查看效果；记忆卡只在卡包管理页显示，不在这里改")
 
         modHeader("卡包面板背景")
         modPreview(panel, 0.6f)
@@ -1162,7 +1148,6 @@ fun ClickAlphaPageContent(moduleId: String) {
     var status by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("0 = 完全透明（只剩背景图） · 100 = 完全不透明")
         modHeader("预览 · 卡片底色")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1402,7 +1387,6 @@ fun StatusTextPageContent(moduleId: String) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("把状态类小字统一改成同一个值，例如全部改成「已开启」")
 
         modHeader("常用状态")
         statusPresets.forEach { preset ->
@@ -1484,7 +1468,6 @@ fun RecentsPageContent(moduleId: String) {
     var status by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("后台任务卡片：改完重新上滑一次后台生效，不用重启手机。")
 
         modSwitchRow(
             title = "隐藏应用名",
@@ -1622,7 +1605,6 @@ fun SearchDockPageContent(moduleId: String) {
     var status by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        modNote("搜索坞：改完重新上滑一次后台生效，不用重启手机。")
 
         modSwitchRow(
             title = "SearchDock",

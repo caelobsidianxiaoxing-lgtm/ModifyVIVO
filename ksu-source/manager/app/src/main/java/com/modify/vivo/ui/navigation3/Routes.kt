@@ -45,10 +45,6 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
-    data object BackgroundApps : Route
-
-    @Parcelize
-    @Serializable
     data object SuperUserPage : Route
 
     @Parcelize
