@@ -28,15 +28,22 @@ data class HomeUiState(
     val lspInjected: Boolean = false,
     /** 只是装了 LSP 管理器，不代表注入了 */
     val lspFrameworkInstalled: Boolean = false,
+    /** 收到过回执的进程数（注入层 ping 过来的） */
+    val injectedProcessCount: Int = 0,
+    /** 最近一次回执的包名 */
+    val lastInjectedPackage: String = "",
     /** /data/bbkcore/modifyvivo 是否存在且 0755 */
     val configDirReady: Boolean = false,
 ) {
     val level: SystemStatusLevel
         get() = when {
-            rootAvailable && lspInjected -> SystemStatusLevel.Active
-            rootAvailable || lspInjected -> SystemStatusLevel.Limited
+            rootAvailable && hasLsp -> SystemStatusLevel.Active
+            rootAvailable || hasLsp -> SystemStatusLevel.Limited
             else -> SystemStatusLevel.Inactive
         }
+
+    /** 注入是否真的在工作（自己进程被注入，或者别的进程回过执） */
+    val hasLsp: Boolean get() = lspInjected || injectedProcessCount > 0
 
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"

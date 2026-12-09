@@ -218,7 +218,12 @@ private fun MiuixEnvCard(state: HomeUiState) {
             MiuixInfoRow(
                 Icons.Rounded.BugReport,
                 "注入状态",
-                if (state.lspInjected) "已注入本进程" else if (state.lspFrameworkInstalled) "框架已装，未注入" else "未装 LSP 框架",
+                when {
+                    state.injectedProcessCount > 0 -> "已注入 ${state.injectedProcessCount} 个进程（最近：${state.lastInjectedPackage}）"
+                    state.lspInjected -> "已注入本进程"
+                    state.lspFrameworkInstalled -> "框架已装，但没有进程回执：确认模块已启用并勾了作用域"
+                    else -> "未装 LSP 框架"
+                },
             )
         }
     }

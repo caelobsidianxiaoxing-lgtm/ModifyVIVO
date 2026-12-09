@@ -47,6 +47,9 @@ object Ids {
      */
     val CARD_IMAGE = listOf("origin_logo_image")
 
+    /** 卡片里那张图后面的整卡底图，一起换才不会露出原底 */
+    val CARD_IMAGE_BG = listOf("origin_logo_image_bg")
+
     val CARD_SPREAD_ANCHOR = listOf("vv_origin_ocean_card_view")
 
     /** 升级页卡片 B： [待抓] */

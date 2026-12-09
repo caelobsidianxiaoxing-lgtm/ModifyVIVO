@@ -120,21 +120,26 @@ object SpecialHooks {
     private fun applySystemCard(root: View) {
         val bmpA = Cfg.bitmap("system_card", "card_a.png")
         val spread = Cfg.int("system_card", "spread.txt", 0).coerceIn(0, 100)
+        val hideLogo = Cfg.exists("device_info", "hide_logo.on")
 
-        // origin_logo_image = 被替换的那张图；vv_origin_ocean_card_view = 卡片本体（蔓延基准）
-        val imageView = findByIds(root, Ids.CARD_IMAGE)
-        val anchorView = findByIds(root, Ids.CARD_SPREAD_ANCHOR)
+        // origin_logo_image = 被替换的那张图（卡片内缩进去的图片）
+        // origin_logo_image_bg = 整卡底图
+        // vv_origin_ocean_card_view = 卡片本体（蔓延的宿主：图外那圈留白正好让色晕透出来）
+        val innerImage = findByIds(root, Ids.CARD_IMAGE)
+        val bgImage = findByIds(root, Ids.CARD_IMAGE_BG)
+        val cardRoot = findByIds(root, Ids.CARD_SPREAD_ANCHOR)
 
-        val imageTarget = imageView ?: anchorView
-        if (imageTarget != null) {
-            if (bmpA != null) {
-                applyCardImage(imageTarget, bmpA)
-            } else {
-                cardImageApplied.remove(imageTarget)
-            }
+        if (bmpA != null) {
+            innerImage?.let { applyCardImage(it, bmpA, radiusDp = 0f) }
+            bgImage?.let { applyCardImage(it, bmpA, radiusDp = CARD_CORNER_DP) }
+            cardRoot?.let { applyCardImage(it, bmpA, radiusDp = CARD_CORNER_DP) }
+        } else {
+            listOfNotNull(innerImage, bgImage, cardRoot).forEach { cardImageApplied.remove(it) }
         }
 
-        val spreadAnchor = anchorView ?: imageView
+        // 蔓延的圆点取「卡片里那张图」，宿主会自动落在卡片本体上（图的四周边距），
+        // 这样色晕是绕着图片散开的，最接近系统原生观感。
+        val spreadAnchor = innerImage ?: cardRoot
         if (spreadAnchor != null) {
             if (bmpA != null) {
                 applyCardSpread(spreadAnchor, bmpA, spread)
@@ -154,9 +159,30 @@ object SpecialHooks {
                 }
             }
         }
+
         // 隐藏品牌标识：开关在管理器的「关于本机信息」页（device_info 模块）
-        if (Cfg.exists("device_info", "hide_logo.on")) {
-            findAllByIds(root, Ids.DEVICE_BRAND_LOGO).forEach { it.visibility = View.GONE }
+        // 关掉时要能**恢复**，所以记下每个控件的原始 visibility
+        applyHideBrand(root, hideLogo)
+    }
+
+    /** 记录被我们隐藏的控件及其原始 visibility，关掉开关时原样还回去 */
+    private val brandOriginalVisibility = Collections.synchronizedMap(WeakHashMap<View, Int>())
+
+    private fun applyHideBrand(root: View, hide: Boolean) {
+        findAllByIds(root, Ids.DEVICE_BRAND_LOGO).forEach { v ->
+            runCatching {
+                if (hide) {
+                    if (v.visibility != View.GONE) {
+                        brandOriginalVisibility.putIfAbsent(v, v.visibility)
+                        v.visibility = View.GONE
+                    }
+                } else {
+                    val original = brandOriginalVisibility.remove(v)
+                    if (original != null && v.visibility == View.GONE) {
+                        v.visibility = original
+                    }
+                }
+            }
         }
     }
 
@@ -166,10 +192,10 @@ object SpecialHooks {
 
     private val cardImageApplied = Collections.synchronizedMap(WeakHashMap<View, CardImageState>())
 
-    /** 第一步：卡片本体换图（圆角由 Drawable 自己画，缩放交给 FIT_XY + Drawable 内部 CENTER_CROP） */
-    private fun applyCardImage(card: View, bmp: Bitmap) {
+    /** 第一步：换图。radiusDp = 0 表示这张图本身不画圆角（它是卡片里内缩的那张） */
+    private fun applyCardImage(card: View, bmp: Bitmap, radiusDp: Float = CARD_CORNER_DP) {
         val density = card.resources.displayMetrics.density
-        val radiusPx = CARD_CORNER_DP * density
+        val radiusPx = radiusDp * density
         val cached = cardImageApplied[card]
         val current = if (card is ImageView) card.drawable else card.background
         // 图没换、而且宿主没把我们设的 drawable 顶掉 → 什么都不用做
@@ -212,8 +238,10 @@ object SpecialHooks {
         var cur: View? = card.parent as? View
         while (cur != null) {
             val h: View = cur
-            val bigEnough = h.width >= card.width + spreadPx * 2 &&
-                h.height >= card.height + spreadPx * 2
+            // 卡片本身是整屏宽（1440），祖辈不可能更宽 —— 宽度允许相等，
+            // 高度必须留出蔓延空间；横向多出来的部分会被 host 边界裁掉，不影响观感。
+            val bigEnough = h.width >= card.width &&
+                h.height >= card.height + spreadPx
             // 绝不占用根 View（decor）的背景：那是窗口壁纸，占掉整页就黑了
             val usable = bigEnough && h !== root && h.background !is WindowBgDrawable
             if (usable) {
@@ -347,11 +375,12 @@ object SpecialHooks {
         if (hideClear) {
             Ids.RECENTS_CLEAR_FIELDS.forEach { field ->
                 runCatching {
-                    // com.vivo.recents.RecentsActivity 里挂着「清除全部」的容器
+                    // com.vivo.recents.RecentsActivity 里挂着「清除全部」的容器：先试实例字段，再试静态字段
                     val clazz = XposedHelpers.findClass("com.vivo.recents.RecentsActivity", null)
-                    val target = XposedHelpers.getObjectField(root.context, field) as? View
-                        ?: XposedHelpers.getObjectField(clazz, field) as? View
-                    target?.visibility = View.GONE
+                    val fromInstance = XposedHelpers.getObjectField(root.context, field) as? View
+                    val fromStatic = fromInstance
+                        ?: XposedHelpers.getStaticObjectField(clazz, field) as? View
+                    fromStatic?.visibility = View.GONE
                 }
             }
         }

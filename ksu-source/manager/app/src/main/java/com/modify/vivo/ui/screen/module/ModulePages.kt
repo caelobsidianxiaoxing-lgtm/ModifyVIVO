@@ -802,7 +802,8 @@ fun DeviceInfoPageContent(moduleId: String) {
                     ModConfigRepo.write(moduleId, "rows.txt", valueLines)
                     ModConfigRepo.write(moduleId, "labels.txt", labelLines)
                     ModConfigRepo.write(moduleId, "device_name.txt", values["设备名称"].orEmpty())
-                    ModConfigRepo.setIqooHidden(hideLogo)
+                    // 隐藏标识只做「视图级隐藏」（写 hide_logo.on，注入层把两个 ImageView 藏掉），
+                    // 不再改 ro.vivo.product.series —— 改系统品牌属性会牵连别的地方
                     values["型号名称"]?.takeIf { it.isNotBlank() }?.let { ModConfigRepo.setModelName(it) }
                     if (hideLogo) {
                         ModConfigRepo.write(moduleId, "hide_logo.on", "1")
@@ -823,8 +824,8 @@ fun DeviceInfoPageContent(moduleId: String) {
                     ModConfigRepo.delete(moduleId, "labels.txt")
                     ModConfigRepo.delete(moduleId, "device_name.txt")
                     ModConfigRepo.delete(moduleId, "hide_logo.on")
+                    // 只删我们的属性覆盖，回到 ROM 自己的值；绝不写死任何型号字符串
                     ModConfigRepo.restoreModelName()
-                    ModConfigRepo.setIqooHidden(false)
                 }
                 status = "已恢复原样"
             },

@@ -54,6 +54,7 @@ object Engine {
             hookLifecycle(pkg)
             hookWindowBackground(pkg)
             hookScreenshotFlag()
+            PingBack.install()
             IconKit.installResourceHook(pkg)
             SpecialHooks.install(pkg, lp.classLoader)
             XposedBridge.log("$TAG 已注入 $pkg")
@@ -629,3 +630,35 @@ fun findAllByIds(root: View, names: List<String>, depth: Int = 0, out: MutableLi
 }
 
 fun drawableOf(drawable: Drawable?): Drawable? = drawable?.mutate()
+
+/**
+ * 注入回执：每个进程注入成功后 ping 一次管理器（见 PingProvider）。
+ * 这样管理器不靠「自己有没有被注入」也能知道 hook 在不在工作。
+ */
+object PingBack {
+
+    private val pinged = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun install() {
+        runCatching {
+            XposedBridge.hookAllMethods(
+                android.app.Application::class.java,
+                "onCreate",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val app = param.thisObject as? android.app.Application ?: return
+                        val pkg = app.packageName
+                        if (!pinged.add(pkg)) return
+                        runCatching {
+                            app.contentResolver.insert(
+                                android.net.Uri.parse("content://com.modify.vivo.lsp_ping/$pkg"),
+                                null,
+                            )
+                            XposedBridge.log("${Engine.TAG} 回执 $pkg")
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

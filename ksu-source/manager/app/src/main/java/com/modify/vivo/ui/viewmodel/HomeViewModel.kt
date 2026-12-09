@@ -39,6 +39,7 @@ class HomeViewModel : ViewModel() {
         val managerVersion = runCatching { getManagerVersion(appCtxOrThrow()) }.getOrNull()
         val root = RootShell.isRooted
         val dirReady = if (root) runCatching { isConfigDirReady() }.getOrDefault(false) else false
+        val pings = readPings()
         return HomeUiState(
             systemInfo = SystemInfo(
                 kernelVersion = Os.uname().release,
@@ -51,10 +52,27 @@ class HomeViewModel : ViewModel() {
                 }.getOrDefault(-1),
             ),
             rootAvailable = root,
-            lspInjected = LspDetector.isLspAvailable(),
+            // 自己进程被注入 或者 别的进程回过执，都算注入在工作
+            lspInjected = LspDetector.isLspAvailable() || pings.first > 0,
             lspFrameworkInstalled = LspDetector.isLspFrameworkInstalled(),
+            injectedProcessCount = pings.first,
+            lastInjectedPackage = pings.second,
             configDirReady = dirReady,
         )
+    }
+
+    /** 读注入回执：返回 (最近 7 天回过执的进程数, 最后一个回执的包名) */
+    private fun readPings(): Pair<Int, String> {
+        val prefs = appCtxOrThrow().getSharedPreferences(
+            com.modify.vivo.hook.PingProvider.PREFS,
+            android.content.Context.MODE_PRIVATE,
+        )
+        val now = System.currentTimeMillis()
+        val alive = prefs.all
+            .filterKeys { !it.startsWith("__") }
+            .filterValues { (it as? Long ?: 0L) > now - 7L * 24 * 60 * 60 * 1000 }
+        val lastPkg = prefs.getString(com.modify.vivo.hook.PingProvider.LAST_PKG_KEY, "").orEmpty()
+        return alive.size to lastPkg
     }
 
     private fun appCtxOrThrow() = com.modify.vivo.appCtx

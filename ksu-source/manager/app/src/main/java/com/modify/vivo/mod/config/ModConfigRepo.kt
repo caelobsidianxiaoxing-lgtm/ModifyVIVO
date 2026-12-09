@@ -511,61 +511,103 @@ object ModConfigRepo {
     suspend fun isNoShotEnabled(): Boolean = withContext(Dispatchers.IO) {
         existsByRoot("$ROOT/noshot")
     }
+    // ------------------------------------------------------------ 品牌属性（型号 / series）
 
-    /** 隐藏 / 恢复 vivo·iQOO 品牌大字：改属性并写开机脚本持久化 */
+    /** 我们改过的属性，改之前先把 ROM 原值存一份（只在第一次改时存） */
+    private val origPropsFile get() = File(appCtx.filesDir, "orig_props.txt")
+
+    private fun saveOriginalProps(names: List<String>) {
+        runCatching {
+            val f = origPropsFile
+            val existing = if (f.isFile) f.readLines().toMutableList() else mutableListOf()
+            val savedKeys = existing.map { it.substringBefore("=") }.toMutableSet()
+            var changed = false
+            names.forEach { name ->
+                if (name !in savedKeys) {
+                    val value = RootShell.exec("getprop $name").trim()
+                    existing.add("$name=$value")
+                    savedKeys.add(name)
+                    changed = true
+                }
+            }
+            if (changed || !f.isFile) f.writeText(existing.joinToString("\n"))
+        }
+    }
+
+    private fun savedOriginal(name: String): String? = runCatching {
+        val f = origPropsFile
+        if (!f.isFile) return@runCatching null
+        f.readLines()
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter("=")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    /** 恢复一个属性：优先删掉我们的覆盖（getprop 就会回到 ROM 自己的值），删完仍为空才用存档值兜底 */
+    private fun restoreProp(name: String): String {
+        RootShell.exec(RP + "\$_RP --delete $name")
+        val now = RootShell.exec("getprop $name").trim()
+        if (now.isEmpty()) {
+            savedOriginal(name)?.let { saved ->
+                RootShell.exec(RP + "\$_RP -n $name '$saved'")
+                return saved
+            }
+        }
+        return now
+    }
+
+    /**
+     * 隐藏 / 恢复 vivo·iQOO 品牌大字（改 ro.vivo.product.series）。
+     *
+     * ⚠️ 这里**绝不能瞎编值**：恢复时一律走「删除覆盖 → 回到 ROM 原值」，
+     * 以前这里写死 "V2505A" / "iQOO"，把用户机器上的型号改成了内部代号。
+     */
     suspend fun setIqooHidden(hide: Boolean) = withContext(Dispatchers.IO) {
         runCatching {
-            val series = if (hide) "vivo" else "iQOO"
             val script = "/data/adb/service.d/zz_iqoo_hide.sh"
-            RootShell.exec(
-                RP + "\$_RP -n ro.vivo.product.series $series; " +
-                    "\$_RP -n persist.vivo.product.series $series"
-            )
             if (hide) {
+                saveOriginalProps(listOf("ro.vivo.product.series", "persist.vivo.product.series"))
+                RootShell.exec(
+                    RP + "\$_RP -n ro.vivo.product.series vivo; " +
+                        "\$_RP -n persist.vivo.product.series vivo"
+                )
                 val body = buildString {
                     append("#!/system/bin/sh\n")
                     append("R=resetprop\n")
                     append("[ -x /data/adb/ksu/bin/resetprop ] && R=/data/adb/ksu/bin/resetprop\n")
                     append("[ -z \"\$(command -v \$R)\" ] && R=\"magisk resetprop\"\n")
-                    append("\$R -n ro.vivo.product.series $series\n")
+                    append("\$R -n ro.vivo.product.series vivo\n")
                 }
                 RootShell.exec(
                     "mkdir -p /data/adb/service.d && printf '%s' '" + body + "' > $script && chmod 755 $script"
                 )
             } else {
                 RootShell.exec("rm -f $script")
+                restoreProp("ro.vivo.product.series")
+                restoreProp("persist.vivo.product.series")
             }
         }
     }
 
-    /** 改型号大字：先存原始值，再改属性 */
+    /** 改型号大字：先存档 ROM 原值，再覆盖 */
     suspend fun setModelName(name: String) = withContext(Dispatchers.IO) {
         runCatching {
             if (name.isBlank()) return@runCatching
-            val origFile = File(appCtx.filesDir, "orig_market_name.txt")
-            if (!origFile.isFile) {
-                val origin = RootShell.exec("getprop ro.vivo.market.name").trim()
-                if (origin.isNotEmpty()) origFile.writeText(origin)
-            }
+            saveOriginalProps(listOf("ro.vivo.market.name", "ro.product.model"))
             RootShell.exec(
                 RP + "\$_RP -n ro.vivo.market.name '$name'; \$_RP -n ro.product.model '$name'"
             )
         }
     }
 
-    /** 恢复原始型号 */
+    /** 恢复原始型号：删掉我们的覆盖（回到 ROM 原值），绝不写死任何字符串 */
     suspend fun restoreModelName() = withContext(Dispatchers.IO) {
         runCatching {
-            val origFile = File(appCtx.filesDir, "orig_market_name.txt")
-            val saved = if (origFile.isFile) origFile.readText().trim() else ""
-            val origin = saved.ifEmpty { "V2505A" }
-            RootShell.exec(
-                RP + "\$_RP -n ro.vivo.market.name '$origin'; \$_RP -n ro.product.model '$origin'"
-            )
-            origFile.delete()
+            restoreProp("ro.vivo.market.name")
+            restoreProp("ro.product.model")
         }
     }
-
     /** 读取当前品牌属性，供 UI 显示 */
     suspend fun currentSeries(): String = withContext(Dispatchers.IO) {
         RootShell.exec("getprop ro.vivo.product.series").trim()
