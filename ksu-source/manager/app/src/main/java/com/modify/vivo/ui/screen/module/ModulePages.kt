@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -125,16 +126,18 @@ private fun modEditDialog(
             show = true,
             onDismissRequest = onDismiss,
             content = {
-                Text(
+                // 用 Miuix 自己的 Text：Material 的 Text 在 Miuix 主题下拿不到颜色，深色模式会变黑字
+                MiuixText(
                     text = title,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 20.dp, bottom = 8.dp),
                 )
                 if (fixedOrigin != null) {
-                    Text(
+                    MiuixText(
                         text = "原文：$fixedOrigin",
                         fontSize = 12.sp,
                         color = colorScheme.onSurfaceVariantSummary,
@@ -1364,10 +1367,15 @@ private fun ComingSoonPage(title: String, subtitle: String) {
 
 @Composable
 private fun framePreview(label: String, alpha: Float) {
+    // 卡片是 Miuix 的 Card，文字也得用 Miuix 的 Text，否则深色模式下是黑字
     Card(modifier = Modifier.alpha(alpha.coerceIn(0f, 1f))) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(label, fontSize = 13.sp)
-            Text("点击卡片区域", fontSize = 12.sp)
+            MiuixText(text = label, fontSize = 13.sp, color = colorScheme.onSurface)
+            MiuixText(
+                text = "点击卡片区域",
+                fontSize = 12.sp,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

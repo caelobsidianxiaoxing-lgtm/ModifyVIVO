@@ -54,6 +54,7 @@ import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -81,12 +82,23 @@ fun modHeader(text: String) {
 
 @Composable
 fun modNote(text: String) {
-    Text(
-        text = text,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-    )
+    // Miuix 主题不提供 Material3 的 LocalContentColor，直接写 Material 的 Text 在深色模式下会变黑字；
+    // 所以 Miuix 风格改用 Miuix 自己的 Text，颜色跟着主题走。
+    if (LocalUiMode.current == UiMode.Miuix) {
+        MiuixText(
+            text = text,
+            fontSize = 13.sp,
+            color = colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+    } else {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+    }
 }
 
 @Composable
@@ -334,12 +346,13 @@ fun modApplyBar(
 }
 
 /**
- * 多选一：按钮式。
+ * 多选一：按钮式（点一个，其它的自动取消）。
  *
- * 一排按钮，点哪个哪个就是选中态，另一个自动回到未选中：
+ * 外观全部用软件自己已有的按钮，不另造样式：
  *  - Material 风格：ToggleButton 连体按钮组（和「设置 → 颜色模式」那排一样）
- *  - Miuix 风格：同样的胶囊按钮，用主题色画（深色模式白底黑字，浅色模式反过来）
- * 4 个选项时自动排成两行，保证原来的长文字（如「顶部渐变（深色）」）不被截断。
+ *  - Miuix 风格：Miuix 自己的 TextButton，选中的用主色（textButtonColorsPrimary）
+ * 4 个选项时自动排成两行，保证原来的长文字（如「顶部渐变(深色)」）不被截断。
+ * 文字颜色全部走主题，深色模式下是白字。
  */
 @Composable
 fun modChoiceRow(
@@ -350,11 +363,22 @@ fun modChoiceRow(
     onSelect: (Int) -> Unit,
 ) {
     val chunkSize = if (options.size <= 3) options.size.coerceAtLeast(1) else 2
+    val isMiuix = LocalUiMode.current == UiMode.Miuix
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+        if (isMiuix) {
+            MiuixText(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onBackground,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        } else {
+            Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+        }
         options.chunked(chunkSize).forEachIndexed { rowIndex, rowOptions ->
             val startIndex = rowIndex * chunkSize
-            if (LocalUiMode.current == UiMode.Miuix) {
+            if (isMiuix) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -394,17 +418,26 @@ fun modChoiceRow(
         }
         // 按钮组下面那行说明小字
         if (summary.isNotEmpty()) {
-            Text(
-                text = summary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-            )
+            if (isMiuix) {
+                MiuixText(
+                    text = summary,
+                    fontSize = 12.sp,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                )
+            } else {
+                Text(
+                    text = summary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                )
+            }
         }
     }
 }
 
-/** Miuix 风格的胶囊单选按钮：选中是主题反色块，未选中只有描边 */
+/** Miuix 风格的按钮：就是软件自己的 TextButton，选中的用主色 */
 @Composable
 private fun choiceButtonMiuix(
     label: String,
@@ -412,22 +445,18 @@ private fun choiceButtonMiuix(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val ink = colorScheme.onBackground
-    val onInk = colorScheme.surface
-    Box(
-        modifier = modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) ink else Color.Transparent)
-            .border(1.dp, ink.copy(alpha = if (selected) 1f else 0.22f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
+    if (selected) {
+        MiuixTextButton(
             text = label,
-            fontSize = 13.sp,
-            maxLines = 1,
-            color = if (selected) onInk else ink,
+            onClick = onClick,
+            modifier = modifier,
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+        )
+    } else {
+        MiuixTextButton(
+            text = label,
+            onClick = onClick,
+            modifier = modifier,
         )
     }
 }
