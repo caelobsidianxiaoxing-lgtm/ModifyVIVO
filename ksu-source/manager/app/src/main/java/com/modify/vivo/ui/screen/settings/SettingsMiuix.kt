@@ -187,65 +187,6 @@ fun SettingPagerMiuix(
                             )
                         }
 
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                title = "背景模糊",
-                                summary = "顶栏与底栏使用实时模糊（较吃性能）",
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.PhotoSizeSelectLarge,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = null,
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableBlur,
-                                onCheckedChange = actions.onSetEnableBlur,
-                            )
-                            SwitchPreference(
-                                title = "悬浮底栏",
-                                summary = "底栏变胶囊样式，适合手势导航",
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.StayCurrentPortrait,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = null,
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableFloatingBottomBar,
-                                onCheckedChange = actions.onSetFloatingBottomBar,
-                            )
-                            SwitchPreference(
-                                title = "悬浮底栏模糊",
-                                summary = "悬浮底栏也做模糊背景",
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.AdminPanelSettings,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = null,
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableFloatingBottomBarBlur,
-                                onCheckedChange = actions.onSetFloatingBottomBarBlur,
-                            )
-                            OverlayDropdownPreference(
-                                title = "界面缩放",
-                                summary = "整体字号与控件缩放",
-                                items = PageScaleLabels,
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.Tune,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = null,
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                selectedIndex = pageScaleIndexOf(uiState.pageScale),
-                                onSelectedIndexChange = actions.onSetPageScaleIndex,
-                            )
-                        }
 
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(

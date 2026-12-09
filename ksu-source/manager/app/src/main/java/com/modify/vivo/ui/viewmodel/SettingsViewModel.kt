@@ -54,15 +54,52 @@ class SettingsViewModel : ViewModel() {
     )
 
     // ------------------------------------------------------------ 界面风格 / 主题
+    //
+    // 这几个函数必须和原版逻辑一致：改「界面风格」或「Monet」时**同时**改写 color_mode，
+    // 否则主题不会重建（color_mode 才是 MainActivity 监听的那个键）。
 
     fun setUiModeIndex(index: Int) {
-        repo.uiMode = if (index == 1) UiMode.Material.value else UiMode.Miuix.value
-        _uiState.update { it.copy(uiMode = repo.uiMode) }
+        setUiMode(if (index == 1) UiMode.Material.value else UiMode.Miuix.value)
+    }
+
+    fun setUiMode(mode: String) {
+        val oldMode = repo.uiMode
+        val currentThemeMode = repo.themeMode
+
+        val newThemeMode = when (oldMode) {
+            UiMode.Material.value if mode == UiMode.Miuix.value -> {
+                val colorMode = ColorMode.fromValue(currentThemeMode)
+                val baseMode = if (colorMode == ColorMode.DARK_AMOLED) 2 else currentThemeMode
+                if (repo.miuixMonet && !colorMode.isMonet) {
+                    ColorMode.fromValue(baseMode).toMonetMode()
+                } else if (!repo.miuixMonet && colorMode.isMonet) {
+                    ColorMode.fromValue(baseMode).toNonMonetMode()
+                } else {
+                    baseMode
+                }
+            }
+
+            UiMode.Miuix.value if mode == UiMode.Material.value -> {
+                val colorMode = ColorMode.fromValue(currentThemeMode)
+                if (colorMode.isMonet) colorMode.toNonMonetMode() else currentThemeMode
+            }
+
+            else -> currentThemeMode
+        }
+
+        repo.uiMode = mode
+        repo.themeMode = newThemeMode
+        _uiState.update { it.copy(uiMode = mode, themeMode = newThemeMode) }
     }
 
     fun setThemeMode(value: Int) {
-        repo.themeMode = value
-        _uiState.update { it.copy(themeMode = value) }
+        val effectiveMode = if (repo.uiMode == UiMode.Miuix.value && _uiState.value.miuixMonet) {
+            value + 3
+        } else {
+            value
+        }
+        repo.themeMode = effectiveMode
+        _uiState.update { it.copy(themeMode = effectiveMode) }
     }
 
     fun setColorMode(mode: ColorMode) {
@@ -70,9 +107,18 @@ class SettingsViewModel : ViewModel() {
         _uiState.update { it.copy(themeMode = mode.value) }
     }
 
+    /** 开关 Monet 时必须同步把 color_mode 在 MONET_* / 非 MONET_* 之间搬移，否则界面不会重建 */
     fun setMiuixMonet(enabled: Boolean) {
+        val currentThemeMode = repo.themeMode
+        val colorMode = ColorMode.fromValue(currentThemeMode)
+        val newThemeMode = if (enabled) {
+            if (!colorMode.isMonet) colorMode.toMonetMode() else currentThemeMode
+        } else {
+            if (colorMode.isMonet) colorMode.toNonMonetMode() else currentThemeMode
+        }
         repo.miuixMonet = enabled
-        _uiState.update { it.copy(miuixMonet = enabled) }
+        repo.themeMode = newThemeMode
+        _uiState.update { it.copy(miuixMonet = enabled, themeMode = newThemeMode) }
     }
 
     fun setKeyColor(color: Int) {
