@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.modify.vivo.ksuApp
+import com.modify.vivo.appCtx
 import com.modify.vivo.mod.config.ImageProcessor
 import com.modify.vivo.mod.config.ModConfigRepo
 import com.modify.vivo.ui.LocalUiMode
@@ -67,7 +67,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 private object UiPrefs {
-    private val sp by lazy { ksuApp.getSharedPreferences("modifyvivo_ui", Context.MODE_PRIVATE) }
+    private val sp by lazy { appCtx.getSharedPreferences("modifyvivo_ui", Context.MODE_PRIVATE) }
 
     fun str(module: String, key: String, def: String = ""): String =
         sp.getString("$module.$key", def) ?: def
@@ -244,7 +244,7 @@ fun BackgroundPageContent(moduleId: String) {
 
     // 预览实时套用：裁切比例跟真机屏幕一致（和「应用」时写出的 bg.png 同一个比例），
     // 效果 + 纵向位置 + 整体透明度都直接作用在这张预览上。
-    val metrics = ksuApp.resources.displayMetrics
+    val metrics = appCtx.resources.displayMetrics
     val screenW = metrics.widthPixels.coerceAtLeast(1)
     val screenH = metrics.heightPixels.coerceAtLeast(1)
     val previewAspect = screenW.toFloat() / screenH.toFloat()
@@ -769,7 +769,7 @@ fun DeviceInfoPageContent(moduleId: String) {
 
         modSwitchRow(
             title = "隐藏 VIVO / iQOO 标识",
-            summary = "隐藏关于本机页顶部的品牌 logo",
+            summary = "隐藏关于本机上的大 wordmark 图（origin_logo_image）与型号旁的小 logo（product_model_img）",
             checked = hideLogo,
         ) {
             hideLogo = it
@@ -850,7 +850,7 @@ fun SystemCardPageContent(moduleId: String) {
                 // 蔓延不再烘焙进 png：改成运行期按 spread.txt 画，避免叠加两次
                 // 真机卡片 A（vv_origin_ocean_card_view）实测约 1241×725 ≈ 1.71:1，
                 // 以前按 1242×1166（1.066）裁，宽度对、高度多裁了一大截 → 看着就是「裁剪不对」。
-                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1242f, 726f, spreadPercent = 0)
+                ModConfigRepo.saveCroppedImage(moduleId, uri, "card_a.png", 1440f, 1004f, spreadPercent = 0)
             } else {
                 ModConfigRepo.saveImageAs(moduleId, uri, "card_a.png")
             }
@@ -880,12 +880,12 @@ fun SystemCardPageContent(moduleId: String) {
             cropEnabled = it
             UiPrefs.put(moduleId, "crop", it)
         }
-        modHeader("卡片 A · 关于本机顶部图")
-        modPreview(cardA, 1242f / 726f)
-        modActionRow("选择图片", "按 1242×726 居中裁切（真机卡片 A 实际比例 1.71:1）", { pickerA.launch("image/*") })
+        modHeader("关于本机顶部图 + 蔓延")
+        modPreview(cardA, 1440f / 1004f)
+        modActionRow("选择图片", "换 origin_logo_image（关于本机顶部那张图），按 1440×1004 裁切（真机卡片 1.43:1）", { pickerA.launch("image/*") })
         modSliderRow(
-            title = "蔓延浓度",
-            summary = "${spread.toInt()}%",
+            title = "蔓延浓度（卡片边缘色向外晕开）",
+            summary = "${spread.toInt()}%（向外约 ${(spread * 0.44f).toInt()}dp）",
             value = spread,
             range = 0f..100f,
             onValueChange = { spread = it },

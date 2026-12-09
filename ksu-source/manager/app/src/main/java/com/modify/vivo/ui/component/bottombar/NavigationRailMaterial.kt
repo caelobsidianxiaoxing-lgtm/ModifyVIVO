@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import com.modify.vivo.Natives
 import com.modify.vivo.R
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
 import com.modify.vivo.ui.LocalMainPagerState

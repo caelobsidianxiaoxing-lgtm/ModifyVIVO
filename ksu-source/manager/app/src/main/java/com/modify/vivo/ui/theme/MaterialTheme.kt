@@ -9,7 +9,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowInsetsControllerCompat
-import com.modify.vivo.ui.webui.MonetColorsProvider
 
 @Composable
 fun MaterialModifyVIVOTheme(
@@ -45,7 +44,6 @@ fun MaterialModifyVIVOTheme(
         motionScheme = MotionScheme.expressive(),
         typography = Typography,
         content = {
-            MonetColorsProvider.UpdateCss(colorScheme)
             content()
         }
     )

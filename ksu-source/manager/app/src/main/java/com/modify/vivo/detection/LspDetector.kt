@@ -2,7 +2,7 @@ package com.modify.vivo.detection
 
 import android.os.Process
 import android.util.Log
-import com.modify.vivo.ksuApp
+import com.modify.vivo.appCtx
 import java.io.File
 
 /**
@@ -30,7 +30,7 @@ object LspDetector {
     /** 标记文件内容 == 当前进程 pid，说明模块已注入本进程 */
     fun isLspInjected(): Boolean {
         return try {
-            val file = File(ksuApp.filesDir, MARKER_NAME)
+            val file = File(appCtx.filesDir, MARKER_NAME)
             if (!file.exists()) return false
             val recordedPid = file.readText().trim().toIntOrNull() ?: return false
             recordedPid == Process.myPid()
@@ -42,7 +42,7 @@ object LspDetector {
 
     /** 框架本体是否已安装（只用于展示，不代表已注入） */
     fun isLspFrameworkInstalled(): Boolean = try {
-        val pm = ksuApp.packageManager
+        val pm = appCtx.packageManager
         MANAGER_PACKAGES.any { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }
     } catch (e: Exception) {
         false

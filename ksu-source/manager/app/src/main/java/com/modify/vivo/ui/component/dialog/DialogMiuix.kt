@@ -24,8 +24,6 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.modify.vivo.R
-import com.modify.vivo.data.registry.RegistryUrls
-import com.modify.vivo.ui.component.markdown.MarkdownContent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,16 +88,7 @@ fun ConfirmDialogMiuix(
                 content = {
                     val dismissState = LocalDismissState.current
                     visuals.content?.let { content ->
-                        when {
-                            // Registry content (and any HTML, which only comes from the registry) is rendered locked down.
-                        visuals.isRestricted || visuals.isHtml -> MarkdownContent(
-                            content = content,
-                            isMarkdown = !visuals.isHtml,
-                            restrictedBaseUrl = RegistryUrls.DEFAULT_BASE_URL,
-                        )
-                        visuals.isMarkdown -> MarkdownContent(content = content, isMarkdown = true)
-                        else -> Text(text = content)
-                        }
+                        Text(text = content)
                     }
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,

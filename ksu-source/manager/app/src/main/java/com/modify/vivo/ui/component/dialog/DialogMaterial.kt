@@ -15,8 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.modify.vivo.data.registry.RegistryUrls
-import com.modify.vivo.ui.component.markdown.MarkdownContent
 import com.modify.vivo.ui.component.material.ExpressiveDialog
 
 @Composable
@@ -61,16 +59,7 @@ fun ConfirmDialogMaterial(
             title = { Text(visuals.title) },
             text = visuals.content?.let { content ->
                 {
-                    when {
-                        // Registry content (and any HTML, which only comes from the registry) is rendered locked down.
-                    visuals.isRestricted || visuals.isHtml -> MarkdownContent(
-                        content = content,
-                        isMarkdown = !visuals.isHtml,
-                        restrictedBaseUrl = RegistryUrls.DEFAULT_BASE_URL,
-                    )
-                    visuals.isMarkdown -> MarkdownContent(content = content, isMarkdown = true)
-                    else -> Text(text = content)
-                    }
+                    Text(text = content)
                 }
             },
             confirmButton = {

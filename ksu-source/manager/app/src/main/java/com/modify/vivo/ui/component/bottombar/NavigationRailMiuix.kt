@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import com.modify.vivo.Natives
 import com.modify.vivo.R
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
 import com.modify.vivo.ui.LocalMainPagerState

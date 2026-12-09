@@ -1,81 +1,45 @@
 package com.modify.vivo.ui.screen.home
 
 import androidx.compose.runtime.Immutable
-import com.modify.vivo.KernelVersion
+
+@Immutable
+data class SystemInfo(
+    val kernelVersion: String = "",
+    val managerVersion: String = "",
+    val deviceModel: String = "",
+    val fingerprint: String = "",
+    val selinuxStatus: String = "Unknown",
+    val seccompStatus: Int = -1,
+)
+
+/**
+ * Active   两个都工作（root + LSP 注入都在）
+ * Limited  只有一个
+ * Inactive 都没有
+ */
+enum class SystemStatusLevel { Active, Limited, Inactive }
 
 @Immutable
 data class HomeUiState(
-    val kernelVersion: KernelVersion,
-    val ksuVersion: Int?,
-    val managerUAPIVersion: Int,
-    val kernelUAPIVersion: Int?,
-    val lkmMode: Boolean?,
-    val isLkmBundled: Boolean,
-    val isManager: Boolean,
-    val isManagerPrBuild: Boolean,
-    val isKernelPrBuild: Boolean,
-    val requiresNewKernel: Boolean,
-    val requiresNewManager: Boolean,
-    val isRootAvailable: Boolean,
-    val isSafeMode: Boolean,
-    val isLateLoadMode: Boolean,
-    val currentManagerVersionCode: Long,
-    val systemInfo: SystemInfo,
-    val isLspAvailable: Boolean = false,
+    val systemInfo: SystemInfo = SystemInfo(),
+    /** libsu 能不能拿到 root（写 /data/bbkcore 必需） */
+    val rootAvailable: Boolean = false,
+    /** 本进程是否真的被 LSPosed 注入（读注入层写的标记文件） */
+    val lspInjected: Boolean = false,
+    /** 只是装了 LSP 管理器，不代表注入了 */
+    val lspFrameworkInstalled: Boolean = false,
+    /** /data/bbkcore/modifyvivo 是否存在且 0755 */
+    val configDirReady: Boolean = false,
 ) {
+    val level: SystemStatusLevel
+        get() = when {
+            rootAvailable && lspInjected -> SystemStatusLevel.Active
+            rootAvailable || lspInjected -> SystemStatusLevel.Limited
+            else -> SystemStatusLevel.Inactive
+        }
+
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
-
-    val showGkiWarning: Boolean
-        get() = ksuVersion != null && lkmMode == false
-
-    val showLkmUpdate: Boolean
-        get() = isManager &&
-                lkmMode == true &&
-                isLkmBundled &&
-                ksuVersion?.toLong() != currentManagerVersionCode &&
-                !requiresNewKernel &&
-                !requiresNewManager
-
-    // Jailbreak mode runs on locked bootloaders, so flashing a boot image would brick the device.
-    val canInstallKernelUpdate: Boolean
-        get() = lkmMode == true && !isLateLoadMode
-
-    val showCustomLkmBadge: Boolean
-        get() = lkmMode == true && !isLkmBundled
-
-    val showRootWarning: Boolean
-        get() = ksuVersion != null && !isRootAvailable
-
-    val showManagerPrBuildWarning: Boolean
-        get() = isManager && isManagerPrBuild
-
-    val showKernelPrBuildWarning: Boolean
-        get() = isManager && !isManagerPrBuild && isKernelPrBuild
-
-    /**
-     * 系统状态级别
-     * Active: Root ✅ AND LSP ✅
-     * Limited: Root ✅ XOR LSP ✅
-     * Inactive: Root ❌ AND LSP ❌
-     */
-    val systemStatusLevel: SystemStatusLevel
-        get() {
-            val hasRoot = isRootAvailable || ksuVersion != null
-            val hasLsp = isLspAvailable
-            
-            return when {
-                hasRoot && hasLsp -> SystemStatusLevel.Active
-                hasRoot || hasLsp -> SystemStatusLevel.Limited
-                else -> SystemStatusLevel.Inactive
-            }
-        }
-}
-
-enum class SystemStatusLevel {
-    Active,      // 绿色 - 完全功能可用
-    Limited,     // 黄色 - 部分功能可用
-    Inactive     // 红色 - 功能不可用
 }
 
 @Immutable

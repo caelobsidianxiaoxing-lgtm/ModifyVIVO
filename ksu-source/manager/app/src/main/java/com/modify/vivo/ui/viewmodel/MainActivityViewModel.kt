@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.modify.vivo.data.repository.SettingsRepository
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
-import com.modify.vivo.ksuApp
+import com.modify.vivo.appCtx
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.theme.ThemeController
 
@@ -17,7 +17,7 @@ class MainActivityViewModel(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val prefs = ksuApp.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = appCtx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val settingRepo: SettingsRepository = SettingsRepositoryImpl()
     private val mainPageState = MainPageState(savedStateHandle)
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

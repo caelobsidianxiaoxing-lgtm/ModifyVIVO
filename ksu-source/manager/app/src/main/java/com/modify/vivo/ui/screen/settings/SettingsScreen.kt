@@ -1,8 +1,8 @@
 package com.modify.vivo.ui.screen.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,38 +29,27 @@ fun SettingPager(
     val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage) {
-            viewModel.refresh()
-        }
+        if (isCurrentPage) viewModel.refresh()
     }
 
     LifecycleResumeEffect(Unit) {
-        if (initialResumeHandled.value && latestIsCurrentPage) {
-            viewModel.refresh()
-        }
+        if (initialResumeHandled.value && latestIsCurrentPage) viewModel.refresh()
         initialResumeHandled.value = true
         onPauseOrDispose { }
     }
 
     val actions = SettingsScreenActions(
-        onSetCheckUpdate = viewModel::setCheckUpdate,
-        onSetCheckModuleUpdate = viewModel::setCheckModuleUpdate,
+        onSetUiModeIndex = viewModel::setUiModeIndex,
         onOpenTheme = { navigator.push(Route.ColorPalette) },
-        onSetUiModeIndex = { index ->
-            viewModel.setUiMode(if (index == 0) UiMode.Miuix.value else UiMode.Material.value)
-        },
-        onOpenProfileTemplate = { navigator.push(Route.AppProfileTemplate) },
-        onSetSuCompatMode = viewModel::setSuCompatMode,
-        onSetKernelUmountEnabled = viewModel::setKernelUmountEnabled,
-        onSetSelinuxHideEnabled = viewModel::setSelinuxHideEnabled,
-        onSetSulogEnabled = viewModel::setSulogEnabled,
-        onSetAdbRootEnabled = viewModel::setAdbRootEnabled,
-        onSetShellSuAdbOnlyEnabled = viewModel::setShellSuAdbOnlyEnabled,
-        onSetDefaultUmountModules = viewModel::setDefaultUmountModules,
-        onSetEnableWebDebugging = viewModel::setEnableWebDebugging,
-        onSetAutoJailbreak = viewModel::setAutoJailbreak,
-        onSetUseSoftReboot = viewModel::setUseSoftReboot,
         onOpenAbout = { navigator.push(Route.About) },
+        onSetPageScaleIndex = viewModel::setPageScaleIndex,
+        onSetEnableBlur = viewModel::setEnableBlur,
+        onSetFloatingBottomBar = viewModel::setFloatingBottomBar,
+        onSetFloatingBottomBarBlur = viewModel::setFloatingBottomBarBlur,
+        onSetNavigationBadge = viewModel::setNavigationBadge,
+        onSetNoShot = viewModel::setNoShot,
+        onSetBlockUpdater = viewModel::setBlockUpdater,
+        onSetAllPaused = viewModel::setAllPaused,
     )
 
     when (LocalUiMode.current) {

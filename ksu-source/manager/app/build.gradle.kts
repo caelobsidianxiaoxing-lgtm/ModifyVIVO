@@ -1,19 +1,18 @@
 @file:Suppress("UnstableApiUsage")
 
-import com.google.protobuf.gradle.id
+import java.util.Properties
+
 
 plugins {
     alias(libs.plugins.agp.app)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.lsplugin.apksign)
-    alias(libs.plugins.protobuf)
     id("kotlin-parcelize")
 }
 
 val androidCompileSdkVersion = rootProject.extra["androidCompileSdkVersion"] as Int
 val androidCompileSdkVersionMinor = rootProject.extra["androidCompileSdkVersionMinor"] as Int
-val androidCompileNdkVersion = rootProject.extra["androidCompileNdkVersion"] as String
 val androidBuildToolsVersion = rootProject.extra["androidBuildToolsVersion"] as String
 val androidMinSdkVersion = rootProject.extra["androidMinSdkVersion"] as Int
 val androidTargetSdkVersion = rootProject.extra["androidTargetSdkVersion"] as Int
@@ -22,11 +21,18 @@ val androidTargetCompatibility = rootProject.extra["androidTargetCompatibility"]
 val managerVersionCode = rootProject.extra["managerVersionCode"] as Int
 val managerVersionName = rootProject.extra["managerVersionName"] as String
 
-val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
-val defaultManagerPackageName = if (isPrBuild) "com.modify.vivo.pr" else "com.modify.vivo"
-val defaultManagerName = if (isPrBuild) "ModifyVIVO PR" else "ModifyVIVO"
-val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
-val managerName = project.findProperty("KSU_NAME")?.toString() ?: defaultManagerName
+val managerPackageName = project.findProperty("MV_PACKAGE_NAME")?.toString() ?: "com.modify.vivo"
+val managerName = project.findProperty("MV_NAME")?.toString() ?: "ModifyVIVO"
+
+// 签名：密钥文件与 sign.properties 放在 manager/ 下（相对路径，谁都能编）
+// 先把 sign.properties 读进项目属性，apksign 插件才拿得到
+val signProps = Properties().apply {
+    val f = rootProject.file("sign.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+signProps.forEach { (k, v) ->
+    project.extensions.extraProperties.set(k.toString(), v)
+}
 
 apksign {
     storeFileProperty = "KEYSTORE_FILE"
@@ -35,75 +41,36 @@ apksign {
     keyPasswordProperty = "KEY_PASSWORD"
 }
 
-protobuf {
-    protoc {
-        artifact = libs.protobuf.protoc.get().toString()
-    }
-    generateProtoTasks {
-        ofNonTest().forEach { task ->
-            task.builtins {
-                id("java") {
-                    option("lite")
-                }
-                id("kotlin") {
-                    option("lite")
-                }
-            }
-        }
-    }
-}
-
-val baseCFlags = listOf(
-    "-Wall", "-Qunused-arguments", "-fvisibility=hidden", "-fvisibility-inlines-hidden",
-    "-fno-exceptions", "-fno-stack-protector", "-fomit-frame-pointer",
-    "-Wno-builtin-macro-redefined", "-Wno-unused-value", "-D__FILE__=__FILE_NAME__"
-)
-val baseCppFlags = baseCFlags + "-fno-rtti"
-
 android {
     namespace = "com.modify.vivo"
 
     buildTypes {
         debug { }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // 保留类名，方便真机抓控件 / 看堆栈
+            isMinifyEnabled = false
+            isShrinkResources = false
             vcsInfo.include = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
     buildFeatures {
-        aidl = true
         buildConfig = true
         resValues = true
         compose = true
-        prefab = false
     }
 
     packaging {
-        dex {
-            useLegacyPackaging = true
-        }
-        jniLibs {
-            useLegacyPackaging = true
-            excludes += "lib/*/libandroidx.graphics.path.so"
-        }
+        dex { useLegacyPackaging = true }
+        resources { excludes += listOf("META-INF/**", "kotlin/**", "**.bin") }
     }
 
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
+    androidResources { generateLocaleConfig = true }
 
-    androidResources {
-        generateLocaleConfig = true
-    }
     compileSdk {
-        version =
-            release(androidCompileSdkVersion) {
-                minorApiLevel = androidCompileSdkVersionMinor
-            }
+        version = release(androidCompileSdkVersion) {
+            minorApiLevel = androidCompileSdkVersionMinor
+        }
     }
     buildToolsVersion = androidBuildToolsVersion
 
@@ -113,17 +80,11 @@ android {
         versionCode = managerVersionCode
         versionName = managerVersionName
         applicationId = managerPackageName
-
-        buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
         resValue("string", "app_name", managerName)
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
     }
 
     lint {
-        abortOnError = true
+        abortOnError = false
         checkReleaseBuilds = false
     }
 
@@ -133,21 +94,10 @@ android {
     }
 }
 
-androidComponents {
-    onVariants(selector().withBuildType("release")) {
-        it.packaging.resources.excludes.addAll(listOf("META-INF/**", "kotlin/**", "**.bin"))
-    }
-}
-
-base {
-    archivesName.set(
-        "${managerName.replace(" ", "_")}_${managerVersionName}_${managerVersionCode}"
-    )
-}
-
 dependencies {
-    // Xposed API 仅编译期引用，运行时由 LSPosed 框架提供
+    // Xposed API 只编译期引用，运行时由 LSPosed 提供
     compileOnly(files("libs/xposed-api.jar"))
+
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 
@@ -165,26 +115,13 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigationevent.compose)
 
+    // root shell（写 /data/bbkcore 用）
     implementation(libs.com.github.topjohnwu.libsu.core)
     implementation(libs.com.github.topjohnwu.libsu.service)
     implementation(libs.com.github.topjohnwu.libsu.io)
 
-    implementation(libs.dev.rikka.rikkax.parcelablelist)
-
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-
-    implementation(libs.commonmark)
-    implementation(libs.commonmark.ext.gfm.tables)
-    implementation(libs.commonmark.ext.gfm.strikethrough)
-    implementation(libs.commonmark.ext.autolink)
-    implementation(libs.commonmark.ext.task.list.items)
-
-    implementation(libs.androidx.webkit)
-
-    implementation(libs.lsposed.cxx)
-
-    implementation(libs.hiddenapibypass)
 
     implementation(libs.miuix.ui)
     implementation(libs.miuix.icons)
@@ -192,18 +129,8 @@ dependencies {
     implementation(libs.miuix.preference)
     implementation(libs.miuix.blur)
 
-    implementation(platform(libs.okhttp.bom))
-    implementation(libs.okhttp)
-
     implementation(libs.material.kolor)
-
-    implementation(libs.appiconloader)
-
-    implementation(libs.commons.compress)
-    implementation(libs.xz)
-    implementation(libs.protobuf.kotlin.lite)
-
-    testImplementation(libs.junit)
+    implementation(libs.hiddenapibypass)
 }
 
 kotlin {

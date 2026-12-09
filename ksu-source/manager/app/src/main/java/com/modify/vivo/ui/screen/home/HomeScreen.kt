@@ -1,7 +1,6 @@
 package com.modify.vivo.ui.screen.home
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,37 +28,16 @@ fun HomePager(
     val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
     val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
 
-    var hasActivated by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage && !hasActivated) {
-            hasActivated = true
-            viewModel.refresh()
-        }
-    }
-
     LifecycleResumeEffect(Unit) {
-        if (initialResumeHandled.value && latestIsCurrentPage) {
-            viewModel.refresh()
-        }
+        if (latestIsCurrentPage) viewModel.refresh()
         initialResumeHandled.value = true
         onPauseOrDispose { }
     }
 
-    val actions = HomeActions(
-        onOpenUrl = uriHandler::openUri,
-    )
+    val actions = HomeActions(onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } })
 
     when (LocalUiMode.current) {
-        UiMode.Miuix -> HomePagerMiuix(
-            state = uiState,
-            actions = actions,
-            bottomInnerPadding = bottomInnerPadding,
-        )
-
-        UiMode.Material -> HomePagerMaterial(
-            state = uiState,
-            actions = actions,
-            bottomInnerPadding = bottomInnerPadding,
-        )
+        UiMode.Miuix -> HomePagerMiuix(uiState, actions, bottomInnerPadding)
+        UiMode.Material -> HomePagerMaterial(uiState, actions, bottomInnerPadding)
     }
 }

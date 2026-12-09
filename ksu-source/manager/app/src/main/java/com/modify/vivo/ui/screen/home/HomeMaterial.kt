@@ -1,78 +1,54 @@
 package com.modify.vivo.ui.screen.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material.icons.filled.VolunteerActivism
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.modify.vivo.KernelVersion
-import com.modify.vivo.Natives
+import androidx.compose.ui.unit.sp
 import com.modify.vivo.R
-import com.modify.vivo.ui.component.WarningLevel
-import com.modify.vivo.ui.component.dialog.rememberConfirmDialog
 import com.modify.vivo.ui.component.material.ExpressiveScaffold
 import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
-import com.modify.vivo.ui.component.material.TonalCard
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
-import com.modify.vivo.ui.component.rebootlistpopup.RebootListPopup
-import com.modify.vivo.ui.component.statustag.StatusTag
+import com.modify.vivo.ui.theme.isInDarkTheme
 
 @Composable
 fun HomePagerMaterial(
@@ -83,425 +59,144 @@ fun HomePagerMaterial(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     ExpressiveScaffold(
-        topBar = { TopBar(scrollBehavior = scrollBehavior) },
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                colors = expressiveTopAppBarColors(),
+                scrollBehavior = scrollBehavior,
+            )
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(innerPadding)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(13.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.showRootWarning) {
-                WarningCard(stringResource(id = R.string.grant_root_failed))
-            }
-            StatusCard(state = state)
-            InfoCard(systemInfo = state.systemInfo)
-            SupportLinks(onOpenUrl = actions.onOpenUrl)
-            Spacer(
-                Modifier.height(
-                    bottomInnerPadding + if (!Natives.isFullFeatured())
-                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
-                )
-            )
-        }
-    }
-}
-
-
-@Composable
-private fun TopBar(
-    scrollBehavior: TopAppBarScrollBehavior? = null
-) {
-    LargeFlexibleTopAppBar(
-        title = { Text(stringResource(R.string.app_name)) },
-        actions = { RebootListPopup() },
-        colors = expressiveTopAppBarColors(),
-        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        scrollBehavior = scrollBehavior
-    )
-}
-
-@Composable
-private fun StatusCard(
-    state: HomeUiState,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        val hasRoot = state.isRootAvailable || state.ksuVersion != null
-        val hasLsp = state.isLspAvailable
-        val statusLevel = state.systemStatusLevel
-
-        val containerColor = when (statusLevel) {
-            SystemStatusLevel.Active -> MaterialTheme.colorScheme.secondaryContainer
-            SystemStatusLevel.Limited -> MaterialTheme.colorScheme.tertiaryContainer
-            SystemStatusLevel.Inactive -> MaterialTheme.colorScheme.errorContainer
-        }
-        val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
-
-        val statusIcon = when (statusLevel) {
-            SystemStatusLevel.Active -> Icons.Rounded.CheckCircle
-            SystemStatusLevel.Limited -> Icons.Rounded.Warning
-            SystemStatusLevel.Inactive -> Icons.Rounded.Block
-        }
-
-        val statusTitle = when {
-            hasRoot && hasLsp -> stringResource(R.string.home_working)
-            hasRoot -> stringResource(R.string.home_root_only)
-            hasLsp -> stringResource(R.string.home_lsp_only)
-            else -> stringResource(R.string.home_none_detected)
-        }
-
-        val statusSummary = when {
-            hasRoot && hasLsp -> if (state.ksuVersion != null) {
-                stringResource(
-                    R.string.home_working_version,
-                    "${state.ksuVersion}-${state.kernelUAPIVersion}"
-                )
-            } else {
-                stringResource(R.string.home_all_ready)
-            }
-            hasRoot -> stringResource(R.string.home_root_active)
-            hasLsp -> stringResource(R.string.home_lsp_active)
-            else -> stringResource(R.string.home_none_detected_hint)
-        }
-
-        val workingMode = if (hasRoot) {
-            when (state.lkmMode) {
-                null -> ""
-                true -> "LKM"
-                else -> "GKI"
-            }
-        } else ""
-
-        val statusTrailing: (@Composable () -> Unit)? = if (hasRoot && workingMode.isNotEmpty()) {
-            {
-                StatusTag(
-                    label = workingMode,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    backgroundColor = MaterialTheme.colorScheme.primary
-                )
-            }
-        } else null
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = containerColor,
-            contentColor = contentColor,
-            shape = MaterialTheme.shapes.large,
-        ) {
-            ListItem(
-                modifier = Modifier,
-                leadingContent = {
-                    Icon(
-                        statusIcon,
-                        contentDescription = statusTitle,
-                        modifier = Modifier.size(if (statusLevel == SystemStatusLevel.Active) 40.dp else 24.dp)
+            Spacer(Modifier.height(4.dp))
+            MaterialStatusCard(state)
+            MaterialInfoCard(state)
+            SegmentedColumn(
+                content = listOf({
+                    SegmentedListItem(
+                        onClick = { actions.onOpenUrl("https://github.com/") },
+                        headlineContent = { Text("了解 ModifyVIVO") },
+                        supportingContent = { Text("如何安装、如何自己写一个注入模块") },
+                        leadingContent = {
+                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null)
+                        },
                     )
-                },
-                trailingContent = statusTrailing,
-                overlineContent = null,
-                supportingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = statusSummary,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                },
-                verticalAlignment = Alignment.CenterVertically,
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                    contentColor = contentColor,
-                    leadingContentColor = contentColor,
-                    trailingContentColor = contentColor,
-                    supportingContentColor = contentColor.copy(alpha = 0.7f)
-                ),
-                elevation = ListItemDefaults.elevation(),
-                content = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = statusTitle,
-                            style = MaterialTheme.typography.titleMediumEmphasized
-                        )
-                    }
-                },
+                })
             )
+            Spacer(Modifier.height(bottomInnerPadding))
         }
     }
 }
 
-
 @Composable
-private fun WarningCard(
-    message: String,
-    level: WarningLevel = WarningLevel.Error,
-    onClick: (() -> Unit)? = null
-) {
-    val containerColor = when (level) {
-        WarningLevel.Error -> MaterialTheme.colorScheme.errorContainer
-        WarningLevel.Notice -> MaterialTheme.colorScheme.tertiaryContainer
+private fun MaterialStatusCard(state: HomeUiState) {
+    val dark = isInDarkTheme()
+    val bg: Color
+    val fg: Color
+    val icon: ImageVector
+    val title: String
+    val summary: String
+    when (state.level) {
+        SystemStatusLevel.Active -> {
+            bg = if (dark) Color(0xFF1A3825) else Color(0xFFDFFAE4)
+            fg = if (dark) Color(0xFF7DE89A) else Color(0xFF1B5E33)
+            icon = Icons.Rounded.CheckCircleOutline
+            title = "正常工作"
+            summary = "Root 可用，LSP 注入正常"
+        }
+        SystemStatusLevel.Limited -> {
+            bg = if (dark) Color(0xFF3A2E12) else Color(0xFFFFF4D6)
+            fg = if (dark) Color(0xFFF3C969) else Color(0xFF7A5B00)
+            icon = Icons.Rounded.WarningAmber
+            title = if (state.rootAvailable) "仅Root" else "仅LSP"
+            summary = if (state.rootAvailable) {
+                "Root 可用，但本模块没有被 LSP 注入"
+            } else {
+                "LSP 已注入，但没有 root 写不了配置"
+            }
+        }
+        SystemStatusLevel.Inactive -> {
+            bg = if (dark) Color(0xFF3B1D1D) else Color(0xFFFFE3E3)
+            fg = if (dark) Color(0xFFFF9B9B) else Color(0xFF8C1D18)
+            icon = Icons.Rounded.ErrorOutline
+            title = "未生效"
+            summary = "既没有 root，也没有被 LSP 注入"
+        }
     }
-    val content = @Composable {
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = bg),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.contentColorFor(containerColor)
-            )
-        }
-    }
-    if (onClick != null) {
-        TonalCard(containerColor = containerColor, onClick = onClick, content = content)
-    } else {
-        TonalCard(containerColor = containerColor, content = content)
-    }
-}
-
-@Composable
-private fun SupportLinks(
-    onOpenUrl: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val learnMoreUrl = stringResource(R.string.home_learn_modifyvivo_url)
-
-    SegmentedColumn(modifier = modifier.fillMaxWidth()) {
-        item {
-            SegmentedListItem(
-                onClick = { onOpenUrl("https://patreon.com/weishu") },
-                headlineContent = { Text(stringResource(R.string.home_support_title)) },
-                supportingContent = { Text(stringResource(R.string.home_support_content)) },
-                leadingContent = {
-                    Icon(Icons.Filled.VolunteerActivism, stringResource(R.string.home_support_title))
-                },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-            )
-        }
-        item {
-            SegmentedListItem(
-                onClick = { onOpenUrl(learnMoreUrl) },
-                headlineContent = { Text(stringResource(R.string.home_learn_modifyvivo)) },
-                supportingContent = { Text(stringResource(R.string.home_click_to_learn_modifyvivo)) },
-                leadingContent = {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.home_learn_modifyvivo))
-                },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-            )
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(summary, color = fg.copy(alpha = 0.85f), fontSize = 13.sp)
+            }
         }
     }
 }
 
 @Composable
-private fun InfoCard(
-    systemInfo: SystemInfo,
-    modifier: Modifier = Modifier,
-) {
-    @Composable
-    fun InfoCardItem(
-        icon: ImageVector,
-        label: String,
-        content: String,
-        modifier: Modifier = Modifier,
+private fun MaterialInfoCard(state: HomeUiState) {
+    val info = state.systemInfo
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        SegmentedListItem(
-            modifier = modifier,
-            headlineContent = { Text(text = label, style = MaterialTheme.typography.bodyLarge) },
-            leadingContent = { Icon(imageVector = icon, contentDescription = label) },
-            supportingContent = {
-                Text(
-                    text = content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            MaterialInfoRow(Icons.Rounded.Tag, "管理器版本", info.managerVersion)
+            MaterialInfoRow(Icons.Rounded.Memory, "内核版本", info.kernelVersion)
+            MaterialInfoRow(Icons.Rounded.Smartphone, "设备型号", info.deviceModel)
+            MaterialInfoRow(Icons.Rounded.Fingerprint, "系统指纹", info.fingerprint)
+            MaterialInfoRow(Icons.Rounded.Security, "SELinux 状态", info.selinuxStatus)
+            MaterialInfoRow(Icons.Rounded.Payments, "配置目录", if (state.configDirReady) "已就绪（0755）" else "不存在或权限不对")
+            MaterialInfoRow(
+                Icons.Rounded.BugReport,
+                "注入状态",
+                if (state.lspInjected) "已注入本进程" else if (state.lspFrameworkInstalled) "框架已装，未注入" else "未装 LSP 框架",
+            )
+        }
+    }
+}
+
+@Composable
+private fun MaterialInfoRow(icon: ImageVector, title: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = title,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
         )
-    }
-
-    val selinuxDisplay = when (systemInfo.selinuxStatus) {
-        "Enforcing" -> stringResource(R.string.selinux_status_enforcing)
-        "Permissive" -> stringResource(R.string.selinux_status_permissive)
-        "Disabled" -> stringResource(R.string.selinux_status_disabled)
-        else -> stringResource(R.string.selinux_status_unknown)
-    }
-    val seccompDisplay = when (systemInfo.seccompStatus) {
-        -1 -> stringResource(R.string.seccomp_status_not_supported)
-        0 -> stringResource(R.string.seccomp_status_disabled)
-        1 -> stringResource(R.string.seccomp_status_strict)
-        2 -> stringResource(R.string.seccomp_status_filter)
-        else -> stringResource(R.string.seccomp_status_unknown)
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(13.dp),
-    ) {
-        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.Tag,
-                    label = stringResource(R.string.home_manager_version),
-                    content = systemInfo.managerVersion,
-                )
-            }
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.DeveloperBoard,
-                    label = stringResource(R.string.home_kernel),
-                    content = systemInfo.kernelVersion,
-                )
-            }
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.Smartphone,
-                    label = stringResource(R.string.home_device_model),
-                    content = systemInfo.deviceModel,
-                )
-            }
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.Fingerprint,
-                    label = stringResource(R.string.home_fingerprint),
-                    content = systemInfo.fingerprint,
-                )
-            }
-        }
-        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.Security,
-                    label = stringResource(R.string.home_selinux_status),
-                    content = selinuxDisplay,
-                )
-            }
-            item {
-                InfoCardItem(
-                    icon = Icons.Filled.FilterList,
-                    label = stringResource(R.string.home_seccomp_status),
-                    content = seccompDisplay,
-                )
-            }
-        }
-    }
-}
-
-@Preview(name = "Activated")
-@Composable
-private fun StatusCardActivatedPreview() {
-    StatusCard(state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true))
-}
-
-@Preview(name = "Not Activated")
-@Composable
-private fun StatusCardNotActivatedPreview() {
-    StatusCard(state = previewHomeScreenState(ksuVersion = null, lkmMode = null))
-}
-
-@Preview(name = "Permissive")
-@Composable
-private fun StatusCardPermissivePreview() {
-    StatusCard(state = previewHomeScreenState(ksuVersion = null, lkmMode = null, selinuxStatus = "Permissive"))
-}
-
-@Preview(name = "Jailbreak")
-@Composable
-private fun StatusCardJailbreakPreview() {
-    StatusCard(state = previewHomeScreenState(ksuVersion = 12345, lkmMode = true, isLateLoadMode = true))
-}
-
-private val previewSystemInfo = SystemInfo(
-    kernelVersion = "6.1.0-android14-0-g123456789000-ab12345678",
-    managerVersion = "3.0.0 (30000)",
-    deviceModel = "Google Pixel 6 Pro",
-    fingerprint = "google/raven/raven:14/AP1A.240305.019:user/release-keys",
-    selinuxStatus = "Enforcing",
-    seccompStatus = 2
-)
-
-private val previewUriHandler = object : UriHandler {
-    override fun openUri(uri: String) {}
-}
-
-@Composable
-private fun HomeScreenPreviewContent(
-    ksuVersion: Int?,
-    lkmMode: Boolean?,
-    isSafeMode: Boolean = false,
-    isLateLoadMode: Boolean = false,
-    selinuxStatus: String = "Enforcing",
-) {
-    CompositionLocalProvider(LocalUriHandler provides previewUriHandler) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            StatusCard(
-                state = previewHomeScreenState(
-                    ksuVersion = ksuVersion,
-                    lkmMode = lkmMode,
-                    isSafeMode = isSafeMode,
-                    isLateLoadMode = isLateLoadMode,
-                    selinuxStatus = selinuxStatus,
-                )
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(
+                value.ifBlank { "—" },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            InfoCard(previewSystemInfo.copy(selinuxStatus = selinuxStatus))
-            SupportLinks(onOpenUrl = {})
         }
     }
 }
-
-@Preview(name = "Home Activated", showBackground = true)
-@Composable
-private fun HomeScreenActivatedPreview() {
-    HomeScreenPreviewContent(ksuVersion = 12345, lkmMode = true)
-}
-
-@Preview(name = "Home Not Activated", showBackground = true)
-@Composable
-private fun HomeScreenNotActivatedPreview() {
-    HomeScreenPreviewContent(ksuVersion = null, lkmMode = null)
-}
-
-@Preview(name = "Home Permissive", showBackground = true)
-@Composable
-private fun HomeScreenPermissivePreview() {
-    HomeScreenPreviewContent(ksuVersion = null, lkmMode = null, selinuxStatus = "Permissive")
-}
-
-@Preview(name = "Home Jailbreak", showBackground = true)
-@Composable
-private fun HomeScreenJailbreakPreview() {
-    HomeScreenPreviewContent(ksuVersion = 12345, lkmMode = true, isLateLoadMode = true)
-}
-
-private fun previewHomeScreenState(
-    ksuVersion: Int?,
-    lkmMode: Boolean?,
-    isSafeMode: Boolean = false,
-    isLateLoadMode: Boolean = false,
-    selinuxStatus: String = "Enforcing",
-    isLspAvailable: Boolean = false,
-) = HomeUiState(
-    kernelVersion = KernelVersion(6, 1, 0),
-    ksuVersion = ksuVersion,
-    lkmMode = lkmMode,
-    isLkmBundled = lkmMode == true,
-    isManager = true,
-    isManagerPrBuild = false,
-    isKernelPrBuild = false,
-    requiresNewKernel = false,
-    requiresNewManager = false,
-    isRootAvailable = ksuVersion != null,
-    isSafeMode = isSafeMode,
-    isLateLoadMode = isLateLoadMode,
-    currentManagerVersionCode = 10000,
-    systemInfo = previewSystemInfo.copy(selinuxStatus = selinuxStatus),
-    kernelUAPIVersion = 1,
-    managerUAPIVersion = 1,
-    isLspAvailable = isLspAvailable,
-)
