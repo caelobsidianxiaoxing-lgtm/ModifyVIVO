@@ -3,6 +3,7 @@ package com.modify.vivo.ui.screen.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,8 +11,10 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,20 +22,23 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,7 +68,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private const val SUPPORT_URL = "https://github.com/"
+private const val LEARN_URL = "https://github.com/"
 
 @Composable
 fun HomePagerMiuix(
@@ -74,6 +80,7 @@ fun HomePagerMiuix(
     val enableBlur = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlur)
     val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
+    var showDonate by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -111,7 +118,7 @@ fun HomePagerMiuix(
                         Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(
                                 title = "了解 ModifyVIVO",
-                                summary = "如何安装、如何自己写一个注入模块",
+                                summary = "如何安装、界面怎么改",
                                 startAction = {
                                     Icon(
                                         Icons.AutoMirrored.Rounded.MenuBook,
@@ -120,7 +127,22 @@ fun HomePagerMiuix(
                                         tint = colorScheme.onBackground,
                                     )
                                 },
-                                onClick = { actions.onOpenUrl(SUPPORT_URL) },
+                                onClick = { actions.onOpenUrl(LEARN_URL) },
+                            )
+                        }
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ArrowPreference(
+                                title = "打赏",
+                                summary = "请我喝杯咖啡",
+                                startAction = {
+                                    Icon(
+                                        Icons.Rounded.VolunteerActivism,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        tint = colorScheme.onBackground,
+                                    )
+                                },
+                                onClick = { showDonate = true },
                             )
                         }
                         Spacer(Modifier.height(bottomInnerPadding))
@@ -129,37 +151,37 @@ fun HomePagerMiuix(
             }
         }
     }
+
+    if (showDonate) {
+        DonateDialog(onDismiss = { showDonate = false })
+    }
 }
 
+/**
+ * 状态卡：跟 KSU 原版一样 —— 左侧标题+副标题，右下角一个大勾（黄/红时换成感叹/叉）。
+ */
 @Composable
 private fun MiuixStatusCard(state: HomeUiState) {
     val dark = isInDarkTheme()
-    val (bg, fg, icon, title, summary) = when (state.level) {
-        SystemStatusLevel.Active -> StatusVisual(
-            bg = if (dark) Color(0xFF1A3825) else Color(0xFFDFFAE4),
-            fg = if (dark) Color(0xFF7DE89A) else Color(0xFF1B5E33),
-            icon = Icons.Rounded.CheckCircleOutline,
-            title = "正常工作",
-            summary = "Root 可用，LSP 注入正常",
-        )
-        SystemStatusLevel.Limited -> StatusVisual(
-            bg = if (dark) Color(0xFF3A2E12) else Color(0xFFFFF4D6),
-            fg = if (dark) Color(0xFFF3C969) else Color(0xFF7A5B00),
-            icon = Icons.Rounded.WarningAmber,
-            title = if (state.rootAvailable) "仅Root" else "仅LSP",
-            summary = if (state.rootAvailable) {
-                "Root 可用，但本模块没有被 LSP 注入"
-            } else {
-                "LSP 已注入，但没有 root 写不了配置"
-            },
-        )
-        SystemStatusLevel.Inactive -> StatusVisual(
-            bg = if (dark) Color(0xFF3B1D1D) else Color(0xFFFFE3E3),
-            fg = if (dark) Color(0xFFFF9B9B) else Color(0xFF8C1D18),
-            icon = Icons.Rounded.ErrorOutline,
-            title = "未生效",
-            summary = "既没有 root，也没有被 LSP 注入",
-        )
+    val bg: Color
+    val fg: Color
+    val big: ImageVector
+    when (state.level) {
+        SystemStatusLevel.Active -> {
+            bg = if (dark) Color(0xFF1A3825) else Color(0xFFDFFAE4)
+            fg = if (dark) Color(0xFF7DE89A) else Color(0xFF1B5E33)
+            big = Icons.Rounded.CheckCircleOutline
+        }
+        SystemStatusLevel.Limited -> {
+            bg = if (dark) Color(0xFF3A2E12) else Color(0xFFFFF4D6)
+            fg = if (dark) Color(0xFFF3C969) else Color(0xFF7A5B00)
+            big = Icons.Rounded.WarningAmber
+        }
+        SystemStatusLevel.Inactive -> {
+            bg = if (dark) Color(0xFF3B1D1D) else Color(0xFFFFE3E3)
+            fg = if (dark) Color(0xFFFF9B9B) else Color(0xFF8C1D18)
+            big = Icons.Rounded.ErrorOutline
+        }
     }
 
     Card(
@@ -168,34 +190,32 @@ private fun MiuixStatusCard(state: HomeUiState) {
         showIndication = false,
         pressFeedbackType = PressFeedbackType.Tilt,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(IntrinsicSize.Min),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(30.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = title, color = fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(text = summary, color = fg.copy(alpha = 0.85f), fontSize = 13.sp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(text = state.statusTitle, color = fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = state.statusSummary, color = fg.copy(alpha = 0.85f), fontSize = 13.sp)
             }
+            Icon(
+                imageVector = big,
+                contentDescription = null,
+                tint = fg.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 24.dp, y = 26.dp)
+                    .size(120.dp),
+            )
         }
     }
 }
-
-private data class StatusVisual(
-    val bg: Color,
-    val fg: Color,
-    val icon: ImageVector,
-    val title: String,
-    val summary: String,
-)
 
 @Composable
 private fun MiuixInfoCard(state: HomeUiState) {
@@ -215,8 +235,12 @@ private fun MiuixEnvCard(state: HomeUiState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column {
             MiuixInfoRow(Icons.Rounded.Security, "SELinux 状态", state.systemInfo.selinuxStatus)
-            MiuixInfoRow(Icons.Rounded.BugReport, "LSP 框架", state.lspSummary)
-            MiuixInfoRow(Icons.Rounded.Tune, "Root 状态", if (state.rootAvailable) "已获取 root" else "未获取 root（只读模式）")
+            MiuixInfoRow(Icons.Rounded.Terminal, "LSP 权限", state.lspSummary)
+            MiuixInfoRow(
+                Icons.Rounded.Tune,
+                "Root 状态",
+                if (state.rootAvailable) "已获取 root" else "未获取 root",
+            )
         }
     }
 }

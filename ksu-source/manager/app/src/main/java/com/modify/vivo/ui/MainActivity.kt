@@ -240,6 +240,13 @@ fun MainScreen(
 
     CompositionLocalProvider(LocalMainPagerState provides mainPagerState) {
         val contentReady = rememberContentReady()
+        // 悬浮底栏的液态玻璃需要这一层 backdrop，否则底栏拿到的是空纹理 → 渲染成纯黑
+        val floatingBarBackdrop = if (enableFloatingBottomBar && LocalEnableFloatingBottomBarBlur.current) {
+            Modifier.layerBackdrop(backdrop)
+        } else {
+            Modifier
+        }
+
         val pagerContent = @Composable { bottomInnerPadding: androidx.compose.ui.unit.Dp ->
             HorizontalPager(
                 modifier = Modifier
@@ -247,7 +254,8 @@ fun MainScreen(
                         pagerState = mainPagerState.pagerState,
                         mode = pagerMode,
                         enabled = userScrollEnabled,
-                    ),
+                    )
+                    .then(floatingBarBackdrop),
                 state = mainPagerState.pagerState,
                 beyondViewportPageCount = if (contentReady) 3 else 0,
                 overscrollEffect = null,

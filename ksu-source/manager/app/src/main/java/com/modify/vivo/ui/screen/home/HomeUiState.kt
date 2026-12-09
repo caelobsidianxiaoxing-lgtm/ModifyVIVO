@@ -12,27 +12,23 @@ data class SystemInfo(
     val seccompStatus: Int = -1,
 )
 
-/**
- * Active   两个都在（root + LSP 框架都在）
- * Limited  只有一个
- * Inactive 都没有
- */
 enum class SystemStatusLevel { Active, Limited, Inactive }
 
 /**
- * 纯 UI 版本：这里只做「检测」，不做任何注入。
+ * 纯 UI 版本：只做检测，不注入。
+ * 「LSP 是否可用」以 **LSPosed 配置库里有没有本模块 + 有没有勾作用域** 为准。
  */
 @Immutable
 data class HomeUiState(
     val systemInfo: SystemInfo = SystemInfo(),
-    /** libsu 能不能拿到 root */
     val rootAvailable: Boolean = false,
-    /** LSPosed 管理器是否装了 */
     val lspFrameworkInstalled: Boolean = false,
-    /** LSPosed 守护进程是否在跑（需要 root 才能看） */
+    val lspModuleRegistered: Boolean = false,
+    val lspScopeCount: Int = 0,
     val lspDaemonRunning: Boolean = false,
 ) {
-    val hasLsp: Boolean get() = lspFrameworkInstalled || lspDaemonRunning
+    /** 真正拿到 LSP 权限：LSPosed 里已启用 + 至少一个作用域 */
+    val hasLsp: Boolean get() = lspModuleRegistered && lspScopeCount > 0
 
     val level: SystemStatusLevel
         get() = when {
@@ -41,15 +37,35 @@ data class HomeUiState(
             else -> SystemStatusLevel.Inactive
         }
 
-    val isSELinuxPermissive: Boolean
-        get() = systemInfo.selinuxStatus == "Permissive"
+    val isSELinuxPermissive: Boolean get() = systemInfo.selinuxStatus == "Permissive"
 
     val lspSummary: String
         get() = when {
-            lspFrameworkInstalled && lspDaemonRunning -> "LSPosed 已安装，守护进程运行中"
-            lspFrameworkInstalled -> "LSPosed 已安装，守护进程未运行"
-            lspDaemonRunning -> "检测到 LSP 守护进程，但没找到管理器"
-            else -> "未检测到 LSP 框架"
+            hasLsp -> "已授权 · 作用域 $lspScopeCount 个"
+            lspModuleRegistered -> "已在 LSPosed 启用，但没有勾作用域"
+            lspFrameworkInstalled -> "已装 LSPosed，本模块未启用"
+            lspDaemonRunning -> "检测到 LSP 守护进程"
+            else -> "未检测到 LSPosed"
+        }
+
+    /** 状态卡标题 */
+    val statusTitle: String
+        get() = when (level) {
+            SystemStatusLevel.Active -> "正常工作"
+            SystemStatusLevel.Limited -> if (rootAvailable) "仅 Root" else "仅 LSP"
+            SystemStatusLevel.Inactive -> "未生效"
+        }
+
+    /** 状态卡副标题 */
+    val statusSummary: String
+        get() = when (level) {
+            SystemStatusLevel.Active -> "Root 与 LSP 权限都已就绪"
+            SystemStatusLevel.Limited -> if (rootAvailable) {
+                "Root 已就绪，LSP 权限未授予"
+            } else {
+                "LSP 已授权，Root 未就绪"
+            }
+            SystemStatusLevel.Inactive -> "既没有 Root，也没有 LSP 权限"
         }
 }
 

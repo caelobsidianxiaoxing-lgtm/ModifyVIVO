@@ -1,12 +1,15 @@
 package com.modify.vivo.ui.screen.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,12 +21,12 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,6 +37,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +58,8 @@ import com.modify.vivo.ui.component.material.SegmentedListItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.theme.isInDarkTheme
 
+private const val LEARN_URL = "https://github.com/"
+
 @Composable
 fun HomePagerMaterial(
     state: HomeUiState,
@@ -58,6 +67,7 @@ fun HomePagerMaterial(
     bottomInnerPadding: Dp,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    var showDonate by remember { mutableStateOf(false) }
 
     ExpressiveScaffold(
         topBar = {
@@ -83,17 +93,26 @@ fun HomePagerMaterial(
             SegmentedColumn(
                 content = listOf({
                     SegmentedListItem(
-                        onClick = { actions.onOpenUrl("https://github.com/") },
+                        onClick = { actions.onOpenUrl(LEARN_URL) },
                         headlineContent = { Text("了解 ModifyVIVO") },
-                        supportingContent = { Text("如何安装、如何自己写一个注入模块") },
-                        leadingContent = {
-                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null)
-                        },
+                        supportingContent = { Text("如何安装、界面怎么改") },
+                        leadingContent = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                     )
-                })
+                }, {
+                    SegmentedListItem(
+                        onClick = { showDonate = true },
+                        headlineContent = { Text("打赏") },
+                        supportingContent = { Text("请我喝杯咖啡") },
+                        leadingContent = { Icon(Icons.Rounded.VolunteerActivism, contentDescription = null) },
+                    )
+                }),
             )
             Spacer(Modifier.height(bottomInnerPadding))
         }
+    }
+
+    if (showDonate) {
+        DonateDialog(onDismiss = { showDonate = false })
     }
 }
 
@@ -102,34 +121,22 @@ private fun MaterialStatusCard(state: HomeUiState) {
     val dark = isInDarkTheme()
     val bg: Color
     val fg: Color
-    val icon: ImageVector
-    val title: String
-    val summary: String
+    val big: ImageVector
     when (state.level) {
         SystemStatusLevel.Active -> {
             bg = if (dark) Color(0xFF1A3825) else Color(0xFFDFFAE4)
             fg = if (dark) Color(0xFF7DE89A) else Color(0xFF1B5E33)
-            icon = Icons.Rounded.CheckCircleOutline
-            title = "正常工作"
-            summary = "Root 可用，LSP 注入正常"
+            big = Icons.Rounded.CheckCircleOutline
         }
         SystemStatusLevel.Limited -> {
             bg = if (dark) Color(0xFF3A2E12) else Color(0xFFFFF4D6)
             fg = if (dark) Color(0xFFF3C969) else Color(0xFF7A5B00)
-            icon = Icons.Rounded.WarningAmber
-            title = if (state.rootAvailable) "仅Root" else "仅LSP"
-            summary = if (state.rootAvailable) {
-                "Root 可用，但本模块没有被 LSP 注入"
-            } else {
-                "LSP 已注入，但没有 root 写不了配置"
-            }
+            big = Icons.Rounded.WarningAmber
         }
         SystemStatusLevel.Inactive -> {
             bg = if (dark) Color(0xFF3B1D1D) else Color(0xFFFFE3E3)
             fg = if (dark) Color(0xFFFF9B9B) else Color(0xFF8C1D18)
-            icon = Icons.Rounded.ErrorOutline
-            title = "未生效"
-            summary = "既没有 root，也没有被 LSP 注入"
+            big = Icons.Rounded.ErrorOutline
         }
     }
 
@@ -137,18 +144,29 @@ private fun MaterialStatusCard(state: HomeUiState) {
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = bg),
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(IntrinsicSize.Min),
         ) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(summary, color = fg.copy(alpha = 0.85f), fontSize = 13.sp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(state.statusTitle, color = fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(state.statusSummary, color = fg.copy(alpha = 0.85f), fontSize = 13.sp)
             }
+            Icon(
+                big,
+                contentDescription = null,
+                tint = fg.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 24.dp, y = 26.dp)
+                    .size(120.dp),
+            )
         }
     }
 }
@@ -166,11 +184,11 @@ private fun MaterialInfoCard(state: HomeUiState) {
             MaterialInfoRow(Icons.Rounded.Smartphone, "设备型号", info.deviceModel)
             MaterialInfoRow(Icons.Rounded.Fingerprint, "系统指纹", info.fingerprint)
             MaterialInfoRow(Icons.Rounded.Security, "SELinux 状态", info.selinuxStatus)
-            MaterialInfoRow(Icons.Rounded.BugReport, "LSP 框架", state.lspSummary)
+            MaterialInfoRow(Icons.Rounded.Terminal, "LSP 权限", state.lspSummary)
             MaterialInfoRow(
                 Icons.Rounded.Tune,
                 "Root 状态",
-                if (state.rootAvailable) "已获取 root" else "未获取 root（只读模式）",
+                if (state.rootAvailable) "已获取 root" else "未获取 root",
             )
         }
     }
@@ -193,11 +211,7 @@ private fun MaterialInfoRow(icon: ImageVector, title: String, value: String) {
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(
-                value.ifBlank { "—" },
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(value.ifBlank { "—" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

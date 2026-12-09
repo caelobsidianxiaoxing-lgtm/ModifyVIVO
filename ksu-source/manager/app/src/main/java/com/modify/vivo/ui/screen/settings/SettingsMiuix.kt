@@ -16,15 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
-import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -55,6 +50,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
+/**
+ * 设置页（Miuix）。三块：
+ *   ① 强制截屏 / 禁止升级 / 暂停全部注入 / 打开原生 Android 设置
+ *   ② 界面风格 / 主题设置
+ *   ③ 关于
+ */
 @Composable
 fun SettingPagerMiuix(
     uiState: SettingsUiState,
@@ -97,10 +98,11 @@ fun SettingPagerMiuix(
                         modifier = Modifier.padding(top = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // ---------------- 板块 1
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SwitchPreference(
                                 title = "强制截屏",
-                                summary = "允许截图/录屏包含 FLAG_SECURE 窗口（仅界面）",
+                                summary = "允许截图录屏",
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.VisibilityOff,
@@ -113,8 +115,8 @@ fun SettingPagerMiuix(
                                 onCheckedChange = actions.onSetNoShot,
                             )
                             SwitchPreference(
-                                title = "禁止系统升级联网",
-                                summary = "断掉升级器的网络，查不到新版本就不会有红点（仅界面）",
+                                title = "禁止升级",
+                                summary = "断掉升级器网络",
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.SystemUpdateAlt,
@@ -128,7 +130,7 @@ fun SettingPagerMiuix(
                             )
                             SwitchPreference(
                                 title = "暂停全部注入",
-                                summary = "开启后所有 Hook 停止工作（仅界面）",
+                                summary = "暂停全部 Hook",
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.PauseCircle,
@@ -153,9 +155,13 @@ fun SettingPagerMiuix(
                                 },
                                 onClick = { runCatching { SettingsLauncher.open(context) } },
                             )
+                        }
+
+                        // ---------------- 板块 2
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             OverlayDropdownPreference(
                                 title = "界面风格",
-                                summary = "Miuix 或 Material3 Expressive",
+                                summary = "Miuix 或 Material",
                                 items = UiMode.entries.map { it.name },
                                 startAction = {
                                     Icon(
@@ -181,6 +187,10 @@ fun SettingPagerMiuix(
                                 },
                                 onClick = actions.onOpenTheme,
                             )
+                        }
+
+                        // ---------------- 板块 3
+                        Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(
                                 title = "关于",
                                 summary = "版本信息与开源许可",

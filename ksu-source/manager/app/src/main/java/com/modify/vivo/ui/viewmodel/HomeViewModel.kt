@@ -18,9 +18,6 @@ import com.modify.vivo.ui.util.getSELinuxStatusRaw
 import com.modify.vivo.ui.util.resolveDeviceName
 import com.modify.vivo.util.RootShell
 
-/**
- * 纯 UI 版本：只读取状态（root / LSP / 设备信息），不注入、不写任何配置。
- */
 class HomeViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -38,6 +35,7 @@ class HomeViewModel : ViewModel() {
 
     private fun buildState(): HomeUiState {
         val managerVersion = runCatching { getManagerVersion(com.modify.vivo.appCtx) }.getOrNull()
+        val root = RootShell.isRooted
         return HomeUiState(
             systemInfo = SystemInfo(
                 kernelVersion = Os.uname().release,
@@ -45,12 +43,13 @@ class HomeViewModel : ViewModel() {
                 deviceModel = resolveDeviceName(),
                 fingerprint = Build.FINGERPRINT,
                 selinuxStatus = getSELinuxStatusRaw(),
-                seccompStatus = runCatching {
-                    Os.prctl(21, 0, 0, 0, 0)
-                }.getOrDefault(-1),
+                seccompStatus = runCatching { Os.prctl(21, 0, 0, 0, 0) }.getOrDefault(-1),
             ),
-            rootAvailable = RootShell.isRooted,
+            rootAvailable = root,
             lspFrameworkInstalled = LspDetector.isLspFrameworkInstalled(),
+            // 读 LSPosed 配置库要 root，没 root 就直接当没有
+            lspModuleRegistered = if (root) LspDetector.isModuleRegistered() else false,
+            lspScopeCount = if (root) LspDetector.scopeCount() else 0,
             lspDaemonRunning = LspDetector.isDaemonRunning(),
         )
     }

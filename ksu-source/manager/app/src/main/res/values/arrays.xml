@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        默认作用域：只有它自己。
+        本版本不注入任何目标应用，勾上自己就够了（拿到 LSP 权限、能被 LSPosed 识别）。
+    -->
+    <string-array name="xposed_scope">
+        <item>com.modify.vivo</item>
+    </string-array>
+</resources>

@@ -10,13 +10,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -42,11 +39,7 @@ import com.modify.vivo.ui.component.material.SegmentedSwitchItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.util.SettingsLauncher
 
-/**
- * 设置页（Material 风格）。
- *
- * 只放「注入开关 + 入口」；外观类（模糊 / 悬浮底栏 / 界面缩放 / 配色）都在「主题设置」页里。
- */
+/** 设置页（Material）：同样三块。 */
 @Composable
 fun SettingPagerMaterial(
     uiState: SettingsUiState,
@@ -81,15 +74,15 @@ fun SettingPagerMaterial(
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.VisibilityOff,
                         title = "强制截屏",
-                        summary = "允许截图/录屏包含 FLAG_SECURE 窗口（仅界面）",
+                        summary = "允许截图录屏",
                         checked = uiState.noShot,
                         onCheckedChange = actions.onSetNoShot,
                     )
                 }, {
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.SystemUpdateAlt,
-                        title = "禁止系统升级联网",
-                        summary = "断掉升级器的网络，查不到新版本就不会有红点（仅界面）",
+                        title = "禁止升级",
+                        summary = "断掉升级器网络",
                         checked = uiState.blockUpdater,
                         onCheckedChange = actions.onSetBlockUpdater,
                     )
@@ -97,7 +90,7 @@ fun SettingPagerMaterial(
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.PauseCircle,
                         title = "暂停全部注入",
-                        summary = "开启后所有 Hook 停止工作（仅界面）",
+                        summary = "暂停全部 Hook",
                         checked = uiState.allPaused,
                         onCheckedChange = actions.onSetAllPaused,
                     )
@@ -111,11 +104,15 @@ fun SettingPagerMaterial(
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                         },
                     )
-                }, {
+                }),
+            )
+
+            SegmentedColumn(
+                content = listOf({
                     SegmentedDropdownItem(
                         icon = Icons.Rounded.DisplaySettings,
                         title = "界面风格",
-                        summary = "Miuix 或 Material3 Expressive",
+                        summary = "Miuix 或 Material",
                         items = UiMode.entries.map { it.name },
                         selectedIndex = if (uiState.uiMode == UiMode.Material.value) 1 else 0,
                         onItemSelected = actions.onSetUiModeIndex,
@@ -124,13 +121,17 @@ fun SettingPagerMaterial(
                     SegmentedListItem(
                         onClick = actions.onOpenTheme,
                         headlineContent = { Text("主题设置") },
-                        supportingContent = { Text("配色、深色模式、模糊、底栏与缩放") },
+                        supportingContent = { Text("配色、深色模式与 AMOLED") },
                         leadingContent = { Icon(Icons.Rounded.Palette, contentDescription = null) },
                         trailingContent = {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                         },
                     )
-                }, {
+                }),
+            )
+
+            SegmentedColumn(
+                content = listOf({
                     SegmentedListItem(
                         onClick = actions.onOpenAbout,
                         headlineContent = { Text("关于") },
