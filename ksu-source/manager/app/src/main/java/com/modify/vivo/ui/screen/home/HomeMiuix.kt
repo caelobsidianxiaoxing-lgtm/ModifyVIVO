@@ -198,7 +198,7 @@ private fun MiuixStatusCard(state: HomeUiState) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(text = state.statusTitle, color = fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -250,7 +250,7 @@ private fun MiuixInfoRow(icon: ImageVector, title: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -261,7 +261,7 @@ private fun MiuixInfoRow(icon: ImageVector, title: String, value: String) {
         )
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colorScheme.onBackground)
+            Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colorScheme.onBackground)
             Text(
                 text = value.ifBlank { "—" },
                 fontSize = 12.sp,

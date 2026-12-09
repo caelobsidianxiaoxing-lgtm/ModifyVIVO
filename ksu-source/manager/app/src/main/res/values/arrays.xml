@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        默认作用域：只有它自己。
-        本版本不注入任何目标应用，勾上自己就够了（拿到 LSP 权限、能被 LSPosed 识别）。
+        推荐作用域：只给「设置」。
+        LSPosed 不能把模块作用域设成模块自己，所以拿设置当演示目标：
+        勾上 com.android.settings 后，模块会被加载到设置进程里 → 管理器收到回执 → 首页判定「注入生效」。
     -->
     <string-array name="xposed_scope">
-        <item>com.modify.vivo</item>
+        <item>com.android.settings</item>
     </string-array>
 </resources>

@@ -1,5 +1,6 @@
 package com.modify.vivo.ui.screen.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,6 +144,7 @@ private fun MaterialStatusCard(state: HomeUiState) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = bg),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.30f)),
     ) {
         Box(
             modifier = Modifier
@@ -177,6 +179,7 @@ private fun MaterialInfoCard(state: HomeUiState) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             MaterialInfoRow(Icons.Rounded.Tag, "管理器版本", info.managerVersion)
@@ -199,7 +202,7 @@ private fun MaterialInfoRow(icon: ImageVector, title: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -210,7 +213,7 @@ private fun MaterialInfoRow(icon: ImageVector, title: String, value: String) {
         )
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(value.ifBlank { "—" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

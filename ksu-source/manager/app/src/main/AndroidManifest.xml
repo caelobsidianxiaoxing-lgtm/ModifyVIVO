@@ -28,7 +28,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- ========== LSPosed 模块声明（只登记，不注入） ========== -->
+        <!-- 注入回执：被注入的进程往这里 insert 一次 -->
+        <provider
+            android:name=".hook.PingProvider"
+            android:authorities="com.modify.vivo.lsp_ping"
+            android:exported="true" />
+
+        <!-- ========== LSPosed 模块声明（只登记，不注入目标应用） ========== -->
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
