@@ -87,16 +87,16 @@ class SystemCardState(
         if (uri == null) return
         busy = true
         status = null
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                val raw = LogoStore.decode(context, uri) ?: return@withContext false
-                val cropped = LogoStore.cropToTarget(raw)
-                LogoStore.saveImage(context, cropped)
-            }
-            busy = false
-            status = if (ok) "已选择图片，已按卡片比例自动裁剪" else "读取图片失败，换一张试试"
-            reload()
-        }
+        // 同步做：vivo 会在退后台瞬间冻住进程，异步写盘会被吞掉（实测）
+        val outcome = runCatching {
+            val raw = LogoStore.decode(context, uri) ?: return@runCatching "解码失败（相册权限或格式问题）"
+            val cropped = LogoStore.cropToTarget(raw)
+            if (!LogoStore.saveImage(context, cropped)) return@runCatching "保存失败（磁盘写入被中断）"
+            null
+        }.getOrElse { "选择失败：" + it.message }
+        busy = false
+        status = outcome ?: "已选择图片，已按卡片比例自动裁剪"
+        reload()
     }
 
     fun clearImage() {

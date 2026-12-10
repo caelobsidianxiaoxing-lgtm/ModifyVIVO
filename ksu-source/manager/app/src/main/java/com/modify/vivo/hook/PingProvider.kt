@@ -34,7 +34,7 @@ class PingProvider : ContentProvider() {
                 .putLong(pkg, System.currentTimeMillis())
                 .putLong(LAST_KEY, System.currentTimeMillis())
                 .putString(LAST_PKG_KEY, pkg)
-                .apply()
+                .commit()
         }
         return null
     }

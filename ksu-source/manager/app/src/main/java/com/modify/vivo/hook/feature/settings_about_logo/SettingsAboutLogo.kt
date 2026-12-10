@@ -3,6 +3,7 @@ package com.modify.vivo.hook.feature.settings_about_logo
 import android.app.Activity
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import com.modify.vivo.hook.core.HookFeature
@@ -33,6 +34,7 @@ class SettingsAboutLogo : HookFeature {
     private val appliedDrawable = WeakHashMap<View, Drawable>()
     private val appliedStamp = WeakHashMap<View, Long>()
     private var missLogged = false
+    private var disabledLogged = false
 
     override fun hook(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != TARGET) return
@@ -72,6 +74,10 @@ class SettingsAboutLogo : HookFeature {
             return
         }
         if (!config.enabled) {
+            if (!disabledLogged) {
+                disabledLogged = true
+                log("配置未启用（enabled=false / 没图）：先去管理器里选图并点「应用」")
+            }
             restore(activity, decor)
             return
         }
@@ -116,17 +122,18 @@ class SettingsAboutLogo : HookFeature {
 
         remember(logo)
         val res = activity.resources
-        val fg = BitmapDrawable(res, bitmap)
+        val fg = BitmapDrawable(res, bitmap).apply { gravity = Gravity.FILL }
         logo.setImageDrawable(fg)
         appliedDrawable[logo] = fg
         appliedStamp[logo] = stamp
 
         val background = Views.findById(decor, backgroundId) as? ImageView
+        if (DEBUG_LAYOUT) logLayout(logo, background)
         if (background != null) {
             val glow = GlowFactory.make(bitmap, logo, background, config.blurPercent)
             if (glow != null) {
                 remember(background)
-                val bg = BitmapDrawable(res, glow)
+                val bg = BitmapDrawable(res, glow).apply { gravity = Gravity.FILL }
                 background.setImageDrawable(bg)
                 appliedDrawable[background] = bg
             } else {
@@ -145,6 +152,27 @@ class SettingsAboutLogo : HookFeature {
 
         log("已替换：" + logo.width + "x" + logo.height + "，图 " + bitmap.width + "x" + bitmap.height +
             "，模糊 " + config.blurPercent + "%，stamp=" + config.stamp)
+    }
+
+    /** 打一条布局日志：真机上图片/背景/容器的真实位置，用来核对蔓延几何（对照 App 预览）。 */
+    private fun logLayout(logo: View, background: View?) {
+        if (background == null) {
+            log("布局：logo " + logo.width + "x" + logo.height + "，没找到背景 View")
+            return
+        }
+        val fgPos = IntArray(2)
+        val bgPos = IntArray(2)
+        logo.getLocationOnScreen(fgPos)
+        background.getLocationOnScreen(bgPos)
+        val dx = fgPos[0] - bgPos[0]
+        val dy = fgPos[1] - bgPos[1]
+        log(
+            "布局：logo " + logo.width + "x" + logo.height + " scaleType=" + (logo as? ImageView)?.scaleType +
+                "；bg " + background.width + "x" + background.height + " scaleType=" + (background as? ImageView)?.scaleType +
+                "；偏移(" + dx + "," + dy + ")" +
+                "；左右余量 " + dx + "/" + (background.width - dx - logo.width) +
+                "，底部余量 " + (background.height - dy - logo.height)
+        )
     }
 
     private fun restore(activity: Activity, decor: View) {
@@ -194,5 +222,6 @@ class SettingsAboutLogo : HookFeature {
         const val MAX_ATTEMPT = 4
         const val RETRY_DELAY_MS = 250L
         const val REASSERT_DELAY_MS = 500L
+        const val DEBUG_LAYOUT = true
     }
 }
