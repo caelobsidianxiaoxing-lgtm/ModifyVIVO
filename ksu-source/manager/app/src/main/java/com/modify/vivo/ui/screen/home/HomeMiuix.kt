@@ -129,8 +129,6 @@ fun HomePagerMiuix(
                                 },
                                 onClick = { actions.onOpenUrl(LEARN_URL) },
                             )
-                        }
-                        Card(modifier = Modifier.fillMaxWidth()) {
                             ArrowPreference(
                                 title = "打赏",
                                 summary = "请我喝杯咖啡",

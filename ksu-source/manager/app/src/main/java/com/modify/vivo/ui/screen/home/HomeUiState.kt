@@ -31,7 +31,8 @@ data class HomeUiState(
     val lastInjectedPackage: String = "",
     val lspDaemonRunning: Boolean = false,
 ) {
-    val hasLsp: Boolean get() = lspInjected || (lspModuleRegistered && lspScopeCount > 0)
+    // 只有真的收到注入回执才算 LSP 就绪；光"登记+勾作用域"不算（否则只给 root 也会显示双绿）
+    val hasLsp: Boolean get() = lspInjected
 
     val level: SystemStatusLevel
         get() = when {

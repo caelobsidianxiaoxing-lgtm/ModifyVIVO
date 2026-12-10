@@ -100,10 +100,7 @@ fun HomePagerMaterial(
                         supportingContent = { Text("如何安装、界面怎么改") },
                         leadingContent = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                     )
-                }),
-            )
-            SegmentedColumn(
-                content = listOf({
+                }, {
                     SegmentedListItem(
                         onClick = { showDonate = true },
                         headlineContent = { Text("打赏") },
