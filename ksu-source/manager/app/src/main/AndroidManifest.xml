@@ -30,6 +30,12 @@
             android:authorities="com.modify.vivo.lsp_ping"
             android:exported="true" />
 
+        <!-- 系统版本图片：被注入的「设置」只读拿图和参数（写操作一律拒绝） -->
+        <provider
+            android:name=".logo.LogoProvider"
+            android:authorities="com.modify.vivo.logo"
+            android:exported="true" />
+
         <!-- ========== LSPosed 模块声明（只登记，不注入目标应用） ========== -->
         <meta-data
             android:name="xposedmodule"

@@ -37,6 +37,8 @@ import com.modify.vivo.ui.component.material.SegmentedDropdownItem
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import com.modify.vivo.ui.component.material.SegmentedSwitchItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
+import com.modify.vivo.ui.screen.logo.LogoSectionMaterial
+import com.modify.vivo.ui.screen.logo.rememberLogoSectionState
 import com.modify.vivo.ui.util.SettingsLauncher
 
 /** 设置页（Material）：同样三块。 */
@@ -106,6 +108,9 @@ fun SettingPagerMaterial(
                     )
                 }),
             )
+
+            // 系统版本图片（选中才展开，平时不占位）
+            LogoSectionMaterial(rememberLogoSectionState())
 
             SegmentedColumn(
                 content = listOf({
