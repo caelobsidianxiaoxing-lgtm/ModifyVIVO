@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,7 +31,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -59,8 +56,6 @@ import com.modify.vivo.ui.component.material.SegmentedListItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.theme.isInDarkTheme
 
-private const val LEARN_URL = "https://github.com/"
-
 @Composable
 fun HomePagerMaterial(
     state: HomeUiState,
@@ -69,6 +64,7 @@ fun HomePagerMaterial(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var showDonate by remember { mutableStateOf(false) }
+    val learnUrl = stringResource(R.string.home_learn_modifyvivo_url)
 
     ExpressiveScaffold(
         topBar = {
@@ -95,7 +91,7 @@ fun HomePagerMaterial(
             SegmentedColumn(
                 content = listOf({
                     SegmentedListItem(
-                        onClick = { actions.onOpenUrl(LEARN_URL) },
+                        onClick = { actions.onOpenUrl(learnUrl) },
                         headlineContent = { Text("了解 ModifyVIVO") },
                         supportingContent = { Text("如何安装、界面怎么改") },
                         leadingContent = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },

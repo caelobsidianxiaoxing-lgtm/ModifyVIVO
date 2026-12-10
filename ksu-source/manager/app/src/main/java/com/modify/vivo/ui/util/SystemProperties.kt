@@ -2,6 +2,7 @@ package com.modify.vivo.ui.util
 
 import android.annotation.SuppressLint
 
+/** 读系统属性（反射 android.os.SystemProperties，读不到就给空串）。 */
 @SuppressLint("PrivateApi")
 internal fun getSystemProperty(key: String): String {
     return try {
@@ -10,16 +11,4 @@ internal fun getSystemProperty(key: String): String {
     } catch (_: Throwable) {
         ""
     }
-}
-
-fun isMiui(): Boolean {
-    return getSystemProperty("ro.miui.ui.version.name").isNotEmpty()
-}
-
-fun isHyperOS(): Boolean {
-    return getSystemProperty("ro.mi.os.version.name").isNotEmpty()
-}
-
-fun isColorOS(): Boolean {
-    return getSystemProperty("ro.build.version.oplus.api").isNotEmpty() || getSystemProperty("ro.vendor.oplus.market.name").isNotEmpty()
 }

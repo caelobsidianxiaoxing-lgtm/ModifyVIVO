@@ -46,7 +46,6 @@ class HomeViewModel : ViewModel() {
                 deviceModel = resolveDeviceName(),
                 fingerprint = Build.FINGERPRINT,
                 selinuxStatus = getSELinuxStatusRaw(),
-                seccompStatus = runCatching { Os.prctl(21, 0, 0, 0, 0) }.getOrDefault(-1),
             ),
             rootAvailable = root,
             lspFrameworkInstalled = LspDetector.isLspFrameworkInstalled(),

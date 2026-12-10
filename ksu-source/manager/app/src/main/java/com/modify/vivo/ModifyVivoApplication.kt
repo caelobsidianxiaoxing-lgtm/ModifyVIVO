@@ -7,10 +7,13 @@ import com.modify.vivo.data.repository.SettingsRepositoryImpl
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
- * 全局 Application 单例。
+ * 全局 Application 单例（[appCtx]）。
  *
- * 注意：本工程已经彻底去掉 KernelSU，只保留「管理器 UI + 配置落盘 + LSP 注入」三件事，
- * 所以这里不再有任何 ksu daemon / 模块 / superuser 相关初始化。
+ * 只做两件事：
+ *   1. 把 Application 存进 [appCtx]，给仓库层读 SharedPreferences 用；
+ *   2. 打开「预测性返回」的隐藏开关（需要隐藏 API 豁免）。
+ *
+ * 没有任何 daemon / 模块 / superuser 初始化。
  */
 lateinit var appCtx: ModifyVivoApplication
     private set

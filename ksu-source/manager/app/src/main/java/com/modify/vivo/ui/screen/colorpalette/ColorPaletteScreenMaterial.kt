@@ -96,7 +96,7 @@ import com.modify.vivo.ui.component.material.TopBarBackButton
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.theme.ColorMode
 import com.modify.vivo.ui.theme.keyColorOptions
-import com.modify.vivo.ui.theme.rememberKernelSUColorScheme
+import com.modify.vivo.ui.theme.rememberAppColorScheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -189,7 +189,7 @@ fun ColorPaletteScreenMaterial(
                     listOf(ColorMode.SYSTEM) to stringResource(R.string.settings_theme_mode_system),
                     listOf(ColorMode.LIGHT) to stringResource(R.string.settings_theme_mode_light),
                     listOf(ColorMode.DARK) to stringResource(R.string.settings_theme_mode_dark),
-                    listOf(ColorMode.DARK_AMOLED) to stringResource(R.string.settings_theme_mode_dark)
+                    listOf(ColorMode.DARK_AMOLED) to stringResource(R.string.settings_theme_mode_amoled)
                 )
 
                 Column(
@@ -463,7 +463,7 @@ private fun ThemePreviewCard(
     val screenRatio = screenWidth / screenHeight
     val useRail = useNavigationRail(enableFloatingBottomBar = false)
 
-    val colorScheme = rememberKernelSUColorScheme(
+    val colorScheme = rememberAppColorScheme(
         seedColor = if (keyColor == 0) Color.Unspecified else Color(keyColor),
         isDark = isDark,
         isAmoled = isAmoled,
@@ -588,7 +588,7 @@ private fun ColorButtonMaterial(
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val colorScheme = rememberKernelSUColorScheme(
+    val colorScheme = rememberAppColorScheme(
         seedColor = color,
         isDark = isDark,
         isAmoled = isAmoled,

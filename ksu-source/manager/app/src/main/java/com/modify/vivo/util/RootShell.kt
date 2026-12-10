@@ -9,14 +9,14 @@ import kotlinx.coroutines.withContext
 /**
  * 唯一允许执行 root 命令的入口（libsu）。
  *
- * 只用来往 /data/bbkcore/modifyvivo 写文件、强停目标进程、resetprop。
- * 不碰系统分区，也不装任何东西。
+ * 本版只用来「读」：判断有没有 su、跑 getenforce、读 LSPosed 配置库。
+ * 不写任何文件、不改系统设置、不碰系统分区。
  */
 object RootShell {
 
     private const val TAG = "ModifyVIVO-Root"
 
-    /** libsu 单例 shell；首次调用会触发 root 授权弹窗（Magisk / KernelSU / APatch 都行） */
+    /** libsu 单例 shell；首次调用会触发 root 授权弹窗（Magisk / APatch / KSU 系都行） */
     fun get(): Shell = runCatching { Shell.getShell() }.getOrElse {
         Log.w(TAG, "getShell failed, fallback to sh", it)
         Shell.Builder.create().setTimeout(20).build()

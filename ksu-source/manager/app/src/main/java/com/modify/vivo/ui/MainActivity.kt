@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -40,10 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -70,8 +67,6 @@ import com.modify.vivo.ui.theme.LocalColorMode
 import com.modify.vivo.ui.theme.LocalEnableBlur
 import com.modify.vivo.ui.theme.LocalEnableFloatingBottomBar
 import com.modify.vivo.ui.theme.LocalEnableFloatingBottomBarBlur
-import com.modify.vivo.ui.theme.LocalEnableNavigationBadge
-import com.modify.vivo.ui.theme.LocalModuleDescriptionMaxLines
 import com.modify.vivo.ui.theme.ModifyVIVOTheme
 import com.modify.vivo.ui.util.rememberBlurBackdrop
 import com.modify.vivo.ui.util.rememberContentReady
@@ -142,8 +137,6 @@ class MainActivity : ComponentActivity() {
                 LocalEnableBlur provides uiState.enableBlur,
                 LocalEnableFloatingBottomBar provides uiState.enableFloatingBottomBar,
                 LocalEnableFloatingBottomBarBlur provides uiState.enableFloatingBottomBarBlur,
-                LocalEnableNavigationBadge provides uiState.enableNavigationBadge,
-                LocalModuleDescriptionMaxLines provides uiState.moduleDescriptionMaxLines,
                 LocalUiMode provides uiMode,
             ) {
                 ModifyVIVOTheme(appSettings = appSettings, uiMode = uiMode) {
@@ -172,7 +165,6 @@ class MainActivity : ComponentActivity() {
                             onBack = { navigator.pop() },
                         ) {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.Settings>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
                         }
@@ -278,10 +270,10 @@ fun MainScreen(
                     0 -> if (contentReady || isCurrentPage) {
                         HomePager(navController, bottomInnerPadding, isCurrentPage)
                     }
-                    1 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
-                    2 -> if (contentReady || isCurrentPage) MorePager(bottomInnerPadding, isCurrentPage)
+                    1 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding)
+                    2 -> if (contentReady || isCurrentPage) MorePager(bottomInnerPadding)
                     3 -> if (contentReady || isCurrentPage) {
-                        SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        SettingPager(navController, bottomInnerPadding)
                     }
                 }
             }

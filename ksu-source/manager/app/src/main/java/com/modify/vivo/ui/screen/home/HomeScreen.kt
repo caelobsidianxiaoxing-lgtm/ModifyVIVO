@@ -2,10 +2,7 @@ package com.modify.vivo.ui.screen.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -26,11 +23,10 @@ fun HomePager(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val latestIsCurrentPage by rememberUpdatedState(isCurrentPage)
-    val initialResumeHandled = rememberSaveable { mutableStateOf(false) }
 
+    // 每次回到前台都刷新一次（只有当前页在显示时才跑检测）
     LifecycleResumeEffect(Unit) {
         if (latestIsCurrentPage) viewModel.refresh()
-        initialResumeHandled.value = true
         onPauseOrDispose { }
     }
 

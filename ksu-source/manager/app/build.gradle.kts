@@ -119,7 +119,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigationevent.compose)
 
-    // root shell（写 /data/bbkcore 用）
+    // root shell（只读：判断 su、getenforce、读 LSPosed 配置库）
     implementation(libs.com.github.topjohnwu.libsu.core)
     implementation(libs.com.github.topjohnwu.libsu.service)
     implementation(libs.com.github.topjohnwu.libsu.io)

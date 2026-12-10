@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -68,8 +67,6 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private const val LEARN_URL = "https://github.com/"
-
 @Composable
 fun HomePagerMiuix(
     state: HomeUiState,
@@ -81,6 +78,7 @@ fun HomePagerMiuix(
     val backdrop = rememberBlurBackdrop(enableBlur)
     val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     var showDonate by remember { mutableStateOf(false) }
+    val learnUrl = stringResource(R.string.home_learn_modifyvivo_url)
 
     Scaffold(
         topBar = {
@@ -127,7 +125,7 @@ fun HomePagerMiuix(
                                         tint = colorScheme.onBackground,
                                     )
                                 },
-                                onClick = { actions.onOpenUrl(LEARN_URL) },
+                                onClick = { actions.onOpenUrl(learnUrl) },
                             )
                             ArrowPreference(
                                 title = "打赏",

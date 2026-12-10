@@ -1,8 +1,10 @@
 package com.modify.vivo.data.repository
 
 /**
- * 管理器自身的界面偏好（不含任何 root / KSU 能力开关）。
- * 这些值只影响这个 App 怎么显示；注入用的配置一律走 /data/bbkcore/modifyvivo。
+ * 管理器自身的界面偏好。
+ *
+ * 这些值只影响这个 App 怎么显示，全部落在 SharedPreferences("settings") 里，
+ * 不写任何系统配置，也没有任何 root 动作。
  */
 interface SettingsRepository {
     var uiMode: String

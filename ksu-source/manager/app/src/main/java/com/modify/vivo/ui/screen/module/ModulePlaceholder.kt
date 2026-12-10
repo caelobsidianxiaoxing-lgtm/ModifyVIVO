@@ -1,10 +1,10 @@
 package com.modify.vivo.ui.screen.module
 
 /**
- * “模块”页：竖排列表，一行一个功能入口。
+ * “模块”页（纯 UI）：竖排列表，一行一个功能入口。
  *
- * 每个条目带 id（对应配置目录）与标题/说明；
- * 点击后跳到 Route.ModuleConfig，由 ModuleConfigScreen 分发到具体页面。
+ * 条目结构是 [ModuleEntry]（id + 图标 + 标题 + 说明），目前点按不接任何功能；
+ * 以后要接真实页面时，在 [ModulePager] 的 onRowClick 里按 id 分发即可。
  */
 
 import androidx.compose.material.icons.filled.Subtitles
@@ -30,10 +30,8 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
@@ -55,8 +53,6 @@ import com.modify.vivo.ui.component.material.ExpressiveScaffold
 import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
-import com.modify.vivo.ui.navigation3.LocalNavigator
-import com.modify.vivo.ui.navigation3.Route
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -152,10 +148,7 @@ private val moduleEntries = listOf(
 @Composable
 fun ModulePager(
     bottomInnerPadding: Dp,
-    isCurrentPage: Boolean = true,
 ) {
-    val navigator = LocalNavigator.current
-
     when (LocalUiMode.current) {
         UiMode.Miuix -> ModulePlaceholderMiuix(
             bottomInnerPadding = bottomInnerPadding,

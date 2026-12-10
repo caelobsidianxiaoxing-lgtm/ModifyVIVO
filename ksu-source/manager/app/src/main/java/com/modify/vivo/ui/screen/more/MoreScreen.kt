@@ -108,7 +108,6 @@ private val featureGroups = listOf(
 @Composable
 fun MorePager(
     bottomInnerPadding: Dp,
-    isCurrentPage: Boolean = true,
 ) {
     when (LocalUiMode.current) {
         UiMode.Miuix -> MoreMiuix(bottomInnerPadding)

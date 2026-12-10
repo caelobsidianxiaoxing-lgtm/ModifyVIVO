@@ -6,12 +6,14 @@ import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavKey
 
 /**
- * 只保留管理器自己用到的几个页面。
- * KSU 那套（模块、脚本、WebUI、Superuser、刷机…）已经全部移除。
+ * 只保留管理器自己用到的几个可跳转页面。
+ * 四个 tab（首页 / 模块 / 更多 / 设置）都在 [com.modify.vivo.ui.MainScreen] 的 Pager 里，
+ * 不占路由；这里只有压在 Pager 上面的三个二级页。
  */
 @Serializable
 sealed interface Route : NavKey, Parcelable {
 
+    /** 根页面：四 tab Pager */
     @Parcelize
     @Serializable
     data object Main : Route
@@ -23,8 +25,4 @@ sealed interface Route : NavKey, Parcelable {
     @Parcelize
     @Serializable
     data object ColorPalette : Route
-
-    @Parcelize
-    @Serializable
-    data object Settings : Route
 }

@@ -9,7 +9,6 @@ data class SystemInfo(
     val deviceModel: String = "",
     val fingerprint: String = "",
     val selinuxStatus: String = "Unknown",
-    val seccompStatus: Int = -1,
 )
 
 enum class SystemStatusLevel { Active, Limited, Inactive }
@@ -41,7 +40,6 @@ data class HomeUiState(
             else -> SystemStatusLevel.Inactive
         }
 
-    val isSELinuxPermissive: Boolean get() = systemInfo.selinuxStatus == "Permissive"
 
     val lspSummary: String
         get() = when {

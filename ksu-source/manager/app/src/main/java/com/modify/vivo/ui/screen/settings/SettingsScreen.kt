@@ -15,7 +15,6 @@ import com.modify.vivo.ui.viewmodel.SettingsViewModel
 fun SettingPager(
     navigator: Navigator,
     bottomInnerPadding: Dp,
-    isCurrentPage: Boolean = true,
 ) {
     val viewModel = viewModel<SettingsViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

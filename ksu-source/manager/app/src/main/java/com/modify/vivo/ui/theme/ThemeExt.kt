@@ -25,8 +25,9 @@ fun ColorScheme.amoledBackground(amoled: Boolean): ColorScheme =
         surfaceContainerHighest = Color.Black,
     )
 
+/** Material 风格用的配色：seedColor 为 Unspecified 时取系统 Monet 取色。 */
 @Composable
-fun rememberKernelSUColorScheme(
+fun rememberAppColorScheme(
     seedColor: Color,
     isDark: Boolean,
     isAmoled: Boolean,
