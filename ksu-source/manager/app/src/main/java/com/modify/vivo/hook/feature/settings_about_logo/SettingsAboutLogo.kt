@@ -16,15 +16,14 @@ import java.util.WeakHashMap
 /**
  * 功能：设置 → 关于手机 → 顶部「系统版本」图片替换 + 卡片内颜色蔓延。
  *
- * 现场结构（真机 dumpsys 抓的，不是猜的）：
+ * 现场结构（真机 dumpsys 抓的）：
  *   FrameLayout #vv_origin_ocean_card_view            0,0-1440,1004   卡片
  *     VideoView   #origin_logo_video                  GONE
- *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景（蔓延图放这里）
+ *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景 ← 蔓延图放这里
  *     VGridFrameLayout #origin_logo_image_grid_layout 0,0-1440,831
- *       ImageView #origin_logo_image                  90,0-1350,831    真正的图片
+ *       ImageView #origin_logo_image                  90,0-1350,831    真正的图片 1260×831
  *
  * 只改内存里的 View，不写任何文件、不碰系统分区。
- * 图片与参数全部来自管理器 App 的 ContentProvider；读不到就什么都不做。
  */
 class SettingsAboutLogo : HookFeature {
 
@@ -33,11 +32,13 @@ class SettingsAboutLogo : HookFeature {
     private val originals = WeakHashMap<View, Drawable?>()
     private val appliedDrawable = WeakHashMap<View, Drawable>()
     private val appliedStamp = WeakHashMap<View, Long>()
+    private var missLogged = false
 
     override fun hook(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != TARGET) return
         val process = lpparam.processName
-        if (process != null && process != TARGET) return
+        val mainOrChild = process == null || process == TARGET || process.startsWith(TARGET + ":")
+        if (!mainOrChild) return
         params = lpparam
 
         XposedHelpers.findAndHookMethod(
@@ -52,7 +53,7 @@ class SettingsAboutLogo : HookFeature {
                         val decor = activity.window?.decorView ?: return@runCatching
                         decor.post {
                             runCatching { applyTo(activity, decor, 0) }
-                                .onFailure { log("执行失败：$it") }
+                                .onFailure { log("执行失败：" + it) }
                         }
                     }
                 }
@@ -62,19 +63,41 @@ class SettingsAboutLogo : HookFeature {
     }
 
     private fun applyTo(activity: Activity, decor: View, attempt: Int) {
-        val logo = Views.find(activity, decor, TARGET, ID_LOGO) as? ImageView ?: return
         val config = LogoSource.config(activity)
-
-        if (config == null || !config.enabled) {
-            restore(activity, decor, logo)
+        if (config == null) {
+            if (!missLogged) {
+                missLogged = true
+                log("读不到管理器配置（provider 没起或没装），先不处理")
+            }
+            return
+        }
+        if (!config.enabled) {
+            restore(activity, decor)
             return
         }
 
-        // 页面刚起来时还没量出尺寸，等两帧再来（最多 4 次）
+        val logoId = Views.idOf(activity, TARGET, ID_LOGO)
+        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
+        if (logoId == 0) {
+            log("解析不到 id/$ID_LOGO")
+            return
+        }
+
+        val logo = Views.findById(decor, logoId) as? ImageView
+        if (logo == null) {
+            if (!missLogged) {
+                missLogged = true
+                log("当前页面没有 id/$ID_LOGO（不是「关于手机」页，正常）")
+            }
+            return
+        }
+        missLogged = false
+
         if (logo.width <= 0 || logo.height <= 0) {
             if (attempt < MAX_ATTEMPT) {
                 decor.postDelayed({
-                    runCatching { applyTo(activity, decor, attempt + 1) }.onFailure { log("重试失败：$it") }
+                    runCatching { applyTo(activity, decor, attempt + 1) }
+                        .onFailure { log("重试失败：" + it) }
                 }, RETRY_DELAY_MS)
             }
             return
@@ -85,7 +108,11 @@ class SettingsAboutLogo : HookFeature {
         if (appliedStamp[logo] == stamp && current != null && logo.drawable === current) return
 
         val lpparam = params ?: return
-        val bitmap = LogoSource.image(activity, lpparam, config.stamp) ?: return
+        val bitmap = LogoSource.image(activity, lpparam, config.stamp)
+        if (bitmap == null) {
+            log("拿到配置但没有图片（还没选图？）")
+            return
+        }
 
         remember(logo)
         val res = activity.resources
@@ -94,7 +121,7 @@ class SettingsAboutLogo : HookFeature {
         appliedDrawable[logo] = fg
         appliedStamp[logo] = stamp
 
-        val background = Views.find(activity, decor, TARGET, ID_LOGO_BG) as? ImageView
+        val background = Views.findById(decor, backgroundId) as? ImageView
         if (background != null) {
             val glow = GlowFactory.make(bitmap, logo, background, config.blurPercent)
             if (glow != null) {
@@ -102,10 +129,13 @@ class SettingsAboutLogo : HookFeature {
                 val bg = BitmapDrawable(res, glow)
                 background.setImageDrawable(bg)
                 appliedDrawable[background] = bg
+            } else {
+                log("蔓延图生成失败（背景尺寸 " + background.width + "x" + background.height + "）")
             }
+        } else {
+            log("没找到 id/$ID_LOGO_BG，只换图不蔓延")
         }
 
-        // 有些 ROM 会在 onResume 之后用自己的 Runnable 把图设回去，兜一次
         decor.postDelayed({
             runCatching {
                 val keep = appliedDrawable[logo] ?: return@runCatching
@@ -113,17 +143,24 @@ class SettingsAboutLogo : HookFeature {
             }
         }, REASSERT_DELAY_MS)
 
-        log("已替换：${logo.width}x${logo.height}，模糊 ${config.blurPercent}%")
+        log("已替换：" + logo.width + "x" + logo.height + "，图 " + bitmap.width + "x" + bitmap.height +
+            "，模糊 " + config.blurPercent + "%，stamp=" + config.stamp)
     }
 
-    private fun restore(activity: Activity, decor: View, logo: ImageView) {
-        val hadApplied = appliedStamp.remove(logo) != null
-        restoreDrawable(logo)
-        appliedDrawable.remove(logo)
-        val background = Views.find(activity, decor, TARGET, ID_LOGO_BG) as? ImageView
-        if (background != null) {
-            restoreDrawable(background)
-            appliedDrawable.remove(background)
+    private fun restore(activity: Activity, decor: View) {
+        val logoId = Views.idOf(activity, TARGET, ID_LOGO)
+        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
+        val logo = Views.findById(decor, logoId)
+        val background = Views.findById(decor, backgroundId)
+        val hadApplied = (logo != null && appliedStamp.remove(logo) != null) ||
+            (background != null && appliedDrawable.remove(background) != null)
+        logo?.let {
+            restoreDrawable(it)
+            appliedDrawable.remove(it)
+        }
+        background?.let {
+            restoreDrawable(it)
+            appliedDrawable.remove(it)
         }
         if (hadApplied) {
             originals.clear()

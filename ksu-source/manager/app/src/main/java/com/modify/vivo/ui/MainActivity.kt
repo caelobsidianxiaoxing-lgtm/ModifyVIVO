@@ -63,6 +63,7 @@ import com.modify.vivo.ui.screen.home.HomePager
 import com.modify.vivo.ui.screen.module.ModulePager
 import com.modify.vivo.ui.screen.more.MorePager
 import com.modify.vivo.ui.screen.settings.SettingPager
+import com.modify.vivo.ui.screen.systemcard.SystemCardScreen
 import com.modify.vivo.ui.theme.LocalColorMode
 import com.modify.vivo.ui.theme.LocalEnableBlur
 import com.modify.vivo.ui.theme.LocalEnableFloatingBottomBar
@@ -167,6 +168,7 @@ class MainActivity : ComponentActivity() {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
+                            entry<Route.SystemCard>(swipeDismiss = swipeDismiss) { SystemCardScreen() }
                         }
                     }
 

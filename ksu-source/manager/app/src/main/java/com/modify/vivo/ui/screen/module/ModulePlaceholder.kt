@@ -53,6 +53,8 @@ import com.modify.vivo.ui.component.material.ExpressiveScaffold
 import com.modify.vivo.ui.component.material.SegmentedColumn
 import com.modify.vivo.ui.component.material.SegmentedListItem
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
+import com.modify.vivo.ui.navigation3.LocalNavigator
+import com.modify.vivo.ui.navigation3.Route
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -62,6 +64,9 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 private const val MODULE_PAGE_TITLE = "模块"
+
+/** 会真正跳转的条目 id（其余条目仍是占位） */
+private const val ENTRY_SYSTEM_CARD = "system_card"
 
 private data class ModuleEntry(
     val id: String,
@@ -149,15 +154,19 @@ private val moduleEntries = listOf(
 fun ModulePager(
     bottomInnerPadding: Dp,
 ) {
+    val navigator = LocalNavigator.current
+    val onRowClick: (String, String) -> Unit = { id, _ ->
+        if (id == ENTRY_SYSTEM_CARD) navigator.push(Route.SystemCard)
+    }
     when (LocalUiMode.current) {
         UiMode.Miuix -> ModulePlaceholderMiuix(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { _, _ -> /* 纯 UI 版本：这里暂不接任何功能 */ },
+            onRowClick = onRowClick,
         )
 
         UiMode.Material -> ModulePlaceholderMaterial(
             bottomInnerPadding = bottomInnerPadding,
-            onRowClick = { _, _ -> /* 纯 UI 版本：这里暂不接任何功能 */ },
+            onRowClick = onRowClick,
         )
     }
 }

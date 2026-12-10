@@ -33,8 +33,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.modify.vivo.R
 import com.modify.vivo.ui.UiMode
-import com.modify.vivo.ui.screen.logo.LogoSectionMiuix
-import com.modify.vivo.ui.screen.logo.rememberLogoSectionState
 import com.modify.vivo.ui.theme.LocalEnableBlur
 import com.modify.vivo.ui.util.BlurredBar
 import com.modify.vivo.ui.util.SettingsLauncher
@@ -158,9 +156,6 @@ fun SettingPagerMiuix(
                                 onClick = { runCatching { SettingsLauncher.open(context) } },
                             )
                         }
-
-                        // ---------------- 系统版本图片（选中才展开，平时不占位）
-                        LogoSectionMiuix(rememberLogoSectionState())
 
                         // ---------------- 板块 2
                         Card(modifier = Modifier.fillMaxWidth()) {

@@ -1,12 +1,11 @@
-package com.modify.vivo.ui.screen.logo
+package com.modify.vivo.ui.screen.systemcard
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Shader
+import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -17,21 +16,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.modify.vivo.hook.PingProvider
+import com.modify.vivo.logo.GlowRenderer
 import com.modify.vivo.logo.LogoStore
 import com.modify.vivo.util.RootShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
- * 「系统版本图片」板块的全部状态与动作。
+ * 「模块 → 系统卡片修改」二级页的全部状态与动作。
  *
- * 设置页两套 UI 共用这一个状态，避免 Miuix / Material 各写一份逻辑。
+ * 图片 / 参数存在本 App 私有目录，注入端通过 `com.modify.vivo.logo` 只读拿。
  */
 @Stable
-class LogoSectionState(
+class SystemCardState(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
@@ -46,29 +46,44 @@ class LogoSectionState(
     var busy by mutableStateOf(false)
         private set
 
+    /** 最近有没有被注入到「设置」：读注入回执 */
+    var injected by mutableStateOf(false)
+        private set
+
     private var source: Bitmap? = null
-    private var previewBlur = -1
+    private var renderedBlur = -1
+    private var renderedSource: Bitmap? = null
 
     init {
         reload()
+        refreshInjection()
     }
 
-    /** 重新读盘（进入页面、选完图、清除后调用）。 */
     fun reload() {
         hasImage = LogoStore.hasImage(context)
         blurPercent = LogoStore.blur(context)
-        source = LogoStore.loadImage(context).also { if (it == null) preview = null }
-        previewBlur = -1
+        source = LogoStore.loadImage(context)
+        renderedBlur = -1
+        renderedSource = null
         refreshPreview()
+        refreshInjection()
     }
 
-    /** 滑块松手时调用：只改内存里的参数 + 重画预览。 */
+    fun refreshInjection() {
+        val prefs = context.getSharedPreferences(PingProvider.PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getLong(TARGET_PACKAGE, 0L)
+        injected = last > 0L && System.currentTimeMillis() - last <= INJECT_WINDOW_MS
+    }
+
+    /** 滑块每动一次都调，预览立刻跟着变。 */
     fun setBlur(value: Int) {
-        blurPercent = value.coerceIn(LogoStore.BLUR_MIN, LogoStore.BLUR_MAX)
+        val safe = value.coerceIn(LogoStore.BLUR_MIN, LogoStore.BLUR_MAX)
+        if (safe == blurPercent) return
+        blurPercent = safe
         refreshPreview()
     }
 
-    fun onPicked(uri: Uri?) {
+    fun pick(uri: Uri?) {
         if (uri == null) return
         busy = true
         status = null
@@ -94,19 +109,17 @@ class LogoSectionState(
         }
     }
 
-    /** 恢复默认：清空配置，并强行停止「设置」，让它回到原生样子。 */
     fun resetToDefault() {
         busy = true
         scope.launch {
             withContext(Dispatchers.IO) { LogoStore.reset(context) }
             val killed = restartTarget()
             busy = false
-            status = if (killed) "已恢复默认，设置已重启" else "已恢复默认（未取得 root，设置需手动重启）"
+            status = if (killed) "已恢复默认，设置已重启" else "已恢复默认（未取得 root，需手动重启设置）"
             reload()
         }
     }
 
-    /** 应用：写参数 + 换 stamp，并强行停止「设置」，下次打开就是新图。 */
     fun apply() {
         busy = true
         scope.launch {
@@ -118,11 +131,11 @@ class LogoSectionState(
             }
             val killed = restartTarget()
             busy = false
-            status = if (killed) "已应用，设置已重启" else "已应用（未取得 root，设置需手动重启）"
+            status = if (killed) "已应用，设置已重启，去「关于手机」看效果" else "已应用（未取得 root，需手动重启设置）"
+            reload()
         }
     }
 
-    /** 强行停止作用域应用（com.android.settings），只杀这个 App，不动系统。 */
     private suspend fun restartTarget(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             if (!RootShell.isRooted) return@runCatching false
@@ -134,64 +147,54 @@ class LogoSectionState(
         val src = source
         if (src == null) {
             preview = null
+            renderedBlur = -1
+            renderedSource = null
             return
         }
-        if (previewBlur == blurPercent && preview != null) return
-        preview = runCatching { renderPreview(src, blurPercent) }.getOrNull()
-        previewBlur = blurPercent
+        if (renderedSource === src && renderedBlur == blurPercent) return
+        preview = runCatching { compose(src, blurPercent) }.getOrNull()
+        renderedBlur = blurPercent
+        renderedSource = src
     }
 
     private companion object {
         const val TARGET_PACKAGE = "com.android.settings"
+        const val INJECT_WINDOW_MS = 30L * 60L * 1000L
 
-        /** 预览图尺寸（保持 1260:831 的卡片比例） */
-        const val PREVIEW_W = 720
-        const val PREVIEW_H = 476
+        const val PREVIEW_W = 900
+        const val PREVIEW_H = 627
 
-        /** 真机上图片在卡片里的位置：90/1440 起，宽 1260/1440，高 831/1004 */
-        private const val IMAGE_LEFT_RATIO = 90f / 1440f
-        private const val IMAGE_WIDTH_RATIO = 1260f / 1440f
-        private const val IMAGE_HEIGHT_RATIO = 831f / 1004f
+        // 真机上图片在卡片里的位置：宽 1260/1440、高 831/1004、左边距 90/1440
+        const val LEFT_RATIO = 90f / 1440f
+        const val WIDTH_RATIO = 1260f / 1440f
+        const val HEIGHT_RATIO = 831f / 1004f
 
-        /**
-         * 预览：先把「蔓延」背景画出来（和注入端同一套 CLAMP + 放大插值原理），
-         * 再把裁剪后的图片按真机位置贴上去，所见即所得。
-         */
-        fun renderPreview(src: Bitmap, blurPercent: Int): Bitmap {
+        /** 预览 = 蔓延背景 + 图片本体，和注入端同一套算法 */
+        fun compose(src: Bitmap, blurPercent: Int): Bitmap {
             val out = Bitmap.createBitmap(PREVIEW_W, PREVIEW_H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            val left = IMAGE_LEFT_RATIO * PREVIEW_W
+            val left = LEFT_RATIO * PREVIEW_W
             val top = 0f
-            val width = IMAGE_WIDTH_RATIO * PREVIEW_W
-            val height = IMAGE_HEIGHT_RATIO * PREVIEW_H
+            val width = WIDTH_RATIO * PREVIEW_W
+            val height = HEIGHT_RATIO * PREVIEW_H
 
-            // 1) 蔓延背景（低分辨率 + 放大 = 模糊 + 边缘色外扩）
-            val progress = blurPercent.coerceIn(0, 100) / 100f
-            val sampleW = (170f - 160f * progress).roundToInt().coerceIn(8, 200)
-            val sampleH = (sampleW.toFloat() * PREVIEW_H / PREVIEW_W).roundToInt().coerceAtLeast(4)
-
-            val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val matrix = Matrix()
-            matrix.setScale(width / src.width, height / src.height)
-            matrix.postTranslate(left, top)
-            shader.setLocalMatrix(matrix)
-            val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            glowPaint.shader = shader
-
-            val sample = Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888)
-            Canvas(sample).drawRect(0f, 0f, sampleW.toFloat(), sampleH.toFloat(), glowPaint)
-            canvas.drawBitmap(
-                Bitmap.createScaledBitmap(sample, PREVIEW_W, PREVIEW_H, true),
-                0f,
-                0f,
-                Paint(Paint.FILTER_BITMAP_FLAG),
+            val glow = GlowRenderer.render(
+                src = src,
+                outWidth = PREVIEW_W,
+                outHeight = PREVIEW_H,
+                innerLeft = left,
+                innerTop = top,
+                innerWidth = width,
+                innerHeight = height,
+                blurPercent = blurPercent,
             )
-
-            // 2) 图片本身
+            if (glow != null) {
+                canvas.drawBitmap(glow, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
             canvas.drawBitmap(
                 src,
-                android.graphics.Rect(0, 0, src.width, src.height),
-                android.graphics.RectF(left, top, left + width, top + height),
+                Rect(0, 0, src.width, src.height),
+                RectF(left, top, left + width, top + height),
                 Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
             )
             return out
@@ -200,8 +203,8 @@ class LogoSectionState(
 }
 
 @Composable
-fun rememberLogoSectionState(): LogoSectionState {
+fun rememberSystemCardState(): SystemCardState {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    return remember(context) { LogoSectionState(context, scope) }
+    return remember(context) { SystemCardState(context, scope) }
 }

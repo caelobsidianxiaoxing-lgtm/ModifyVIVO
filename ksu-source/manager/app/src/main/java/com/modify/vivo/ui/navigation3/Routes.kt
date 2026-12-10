@@ -25,4 +25,9 @@ sealed interface Route : NavKey, Parcelable {
     @Parcelize
     @Serializable
     data object ColorPalette : Route
+
+    /** 模块 → 系统卡片修改 */
+    @Parcelize
+    @Serializable
+    data object SystemCard : Route
 }
