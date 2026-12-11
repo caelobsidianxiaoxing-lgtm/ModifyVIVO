@@ -30,4 +30,9 @@ sealed interface Route : NavKey, Parcelable {
     @Parcelize
     @Serializable
     data object SystemCard : Route
+
+    /** 模块 → 关于本机信息 */
+    @Parcelize
+    @Serializable
+    data object DeviceInfo : Route
 }

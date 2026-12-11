@@ -13,5 +13,7 @@ object FeatureRegistry {
     val FEATURES: List<String> = listOf(
         // 关于手机 → 顶部「系统版本」图片替换 + 卡片内颜色蔓延
         "com.modify.vivo.hook.feature.settings_about_logo.SettingsAboutLogo",
+        // 关于手机 → 型号 / 参数行文字、底部图标、问号气泡自定义
+        "com.modify.vivo.hook.feature.settings_about_device.SettingsAboutDevice",
     )
 }
