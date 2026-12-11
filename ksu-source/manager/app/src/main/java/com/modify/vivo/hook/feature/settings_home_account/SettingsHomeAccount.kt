@@ -67,6 +67,7 @@ class SettingsHomeAccount : HookFeature {
     private var avatarMissLogged = false
     private var sizePendingLogged = false
     private var imageNullLogged = false
+    private var areaIdMissLogged = false
     private var missLogged = false
     private var disabledLogged = false
 
@@ -291,6 +292,12 @@ class SettingsHomeAccount : HookFeature {
             nameId = map[ID_NAME] ?: 0
             subtitleId = map[ID_SUBTITLE] ?: 0
             idsReady = map.isNotEmpty()
+            log(
+                "id 解析：account=" + (map[KEY_ACCOUNT] ?: 0) +
+                    " tile=" + (map[KEY_TILE] ?: 0) +
+                    " name=" + nameId +
+                    " subtitle=" + subtitleId,
+            )
         }.onFailure { log("解析 id 失败：$it") }
     }
 
@@ -305,7 +312,14 @@ class SettingsHomeAccount : HookFeature {
 
     /** 账号区：祖先里要有 account_category / bbk_account_tile，避免误伤别处的同名 id */
     private fun inAccountArea(view: View): Boolean {
-        if (idOf(KEY_ACCOUNT) == 0 && idOf(KEY_TILE) == 0) return false
+        // 两个容器 id 都解析不到时（部分布局里会这样），就只认 TextView 自己的 id
+        if (idOf(KEY_ACCOUNT) == 0 && idOf(KEY_TILE) == 0) {
+            if (!areaIdMissLogged) {
+                areaIdMissLogged = true
+                log("账号卡容器 id 未解析到，改为只认 account_title / summary_ex")
+            }
+            return true
+        }
         var parent: ViewParent? = view.parent
         var depth = 0
         while (parent is View && depth < MAX_ANCESTOR) {
@@ -319,21 +333,49 @@ class SettingsHomeAccount : HookFeature {
 
     private fun isAvatarView(view: ImageView): Boolean {
         if (view.id != AVATAR_ID) return false
-        var parent: ViewParent? = view.parent
-        var depth = 0
-        while (parent is View && depth < MAX_ANCESTOR) {
-            if (parent.id == idOf(KEY_TILE) || parent.id == idOf(KEY_ACCOUNT)) return true
-            parent = parent.parent
-            depth++
-        }
-        return false
+        val root = rootOf(view) ?: return false
+        return avatarView(root) === view
     }
 
+    /** 一路往上找到最顶层（DecorView） */
+    private fun rootOf(view: View): View? {
+        var node: View? = view
+        var depth = 0
+        while (depth < MAX_ANCESTOR) {
+            val parent = node?.parent
+            if (parent !is View) return node
+            node = parent
+            depth++
+        }
+        return node
+    }
+
+    /**
+     * 找头头像控件。
+     *
+     * 1. 先走 `#bbk_account_tile`（最稳，但这个 id 在部分布局里解析不出来）；
+     * 2. 兜底：以「主名字 / 小标题」为锚点往上几层，在祖先子树里找 `android:id/icon`
+     *    —— 账号卡里就这一个框架 id 的图标，不依赖任何 vivo 私有 id。
+     */
     private fun avatarView(decor: View): ImageView? {
         val tileId = idOf(KEY_TILE)
-        if (tileId == 0) return null
-        val tile = Views.findById(decor, tileId) ?: return null
-        return Views.findById(tile, AVATAR_ID) as? ImageView
+        if (tileId != 0) {
+            val tile = Views.findById(decor, tileId)
+            val found = tile?.let { Views.findById(it, AVATAR_ID) as? ImageView }
+            if (found != null) return found
+        }
+        for (anchorId in intArrayOf(nameId, subtitleId)) {
+            if (anchorId == 0) continue
+            var node: View? = Views.findById(decor, anchorId)
+            var depth = 0
+            while (node != null && depth <= MAX_ANCHOR_UP) {
+                val found = Views.findById(node, AVATAR_ID) as? ImageView
+                if (found != null) return found
+                node = node.parent as? View
+                depth++
+            }
+        }
+        return null
     }
 
     // ---------------------------------------------------------------- 头像位图
@@ -466,6 +508,9 @@ class SettingsHomeAccount : HookFeature {
         val AVATAR_ID = android.R.id.icon
 
         const val MAX_ANCESTOR = 12
+
+        /** 以「主名字」为锚点往上找头像时最多上几层 */
+        const val MAX_ANCHOR_UP = 6
 
         /** 首页账号卡在 RecyclerView 里，晚于 onResume 建好，这几个时间点各补一次 */
         val RETRY_DELAYS = longArrayOf(150L, 400L, 900L, 1600L, 2600L)
