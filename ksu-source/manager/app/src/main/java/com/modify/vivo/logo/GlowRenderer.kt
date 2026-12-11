@@ -1,24 +1,23 @@
 package com.modify.vivo.logo
 
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.Shader
+import kotlin.math.pow
 
 /**
- * 「蔓延」渲染器（App 预览和注入端共用同一份算法，保证所见即所得）。
+ * 「蔓延」渲染器（App 预览和注入端共用同一份算法，所见即所得）。
  *
- *  1. 源图按「图片在卡片里的真实位置」贴进低分辨率画布，CLAMP 采样 →
- *     图片以外的区域自动是**边缘像素向外延伸**的颜色；
- *  2. 乘两层蒙版：四周渐隐（往外淡到 0）+ 顶部渐隐（卡片顶部 15% 从 0 渐入）→ 顶部不蔓延、边缘不僵硬；
- *  3. 盒式模糊 + 放大 → 边缘彻底化开。
+ * 真正的做法（不是把整张图缩到很小再放大，那样只会得到整张图的平均色）：
+ *  1. 只看图片**四条边**：对画布里图片矩形外的每个像素，找到它在图片边上的**最近点**，
+ *     取那里的颜色 —— 所以蔓延的颜色全部来自边缘；
+ *  2. 沿「离图片边的距离 / 到画布边的距离」做 alpha 淡出（`(1-t)^k`，k 随滑块变），
+ *     越往外越透明，不会有一刀切的直线；
+ *  3. 顶部再乘一层 15% 高度的渐入 → 顶边不蔓延；
+ *  4. 最后来一遍小半径盒式模糊，抹掉分层感。
  */
 object GlowRenderer {
 
-    private const val SAMPLE_MAX_W = 140f
-    private const val SAMPLE_MIN_W = 12f
+    /** 半分辨率渲染，最后放大，省内存也顺便更柔 */
+    private const val DOWNSCALE = 2
 
     /** 卡片顶部这段高度内蔓延从 0 渐入到满 */
     private const val TOP_FADE_RATIO = 0.15f
@@ -33,93 +32,121 @@ object GlowRenderer {
         innerHeight: Float,
         blurPercent: Int,
     ): Bitmap? {
-        if (src.isRecycled || outWidth <= 8 || outHeight <= 8) return null
+        if (src.isRecycled) return null
+        if (outWidth <= 16 || outHeight <= 16) return null
         if (innerWidth <= 0f || innerHeight <= 0f) return null
 
-        val progress = blurPercent.coerceIn(0, 100) / 100f
-        val sampleW = (SAMPLE_MAX_W - (SAMPLE_MAX_W - SAMPLE_MIN_W) * progress)
-            .toInt()
-            .coerceIn(8, 200)
-        val sampleH = (sampleW.toFloat() * outHeight / outWidth).toInt().coerceAtLeast(4)
+        val width = outWidth / DOWNSCALE
+        val height = outHeight / DOWNSCALE
+        if (width <= 8 || height <= 8) return null
 
-        val sx = sampleW.toFloat() / outWidth.toFloat()
-        val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val matrix = Matrix()
-        matrix.setScale(innerWidth * sx / src.width, innerHeight * sx / src.height)
-        matrix.postTranslate(innerLeft * sx, innerTop * sx)
-        shader.setLocalMatrix(matrix)
-
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        paint.shader = shader
+        val left = innerLeft / DOWNSCALE
+        val top = innerTop / DOWNSCALE
+        val right = (innerLeft + innerWidth) / DOWNSCALE
+        val bottom = (innerTop + innerHeight) / DOWNSCALE
+        if (right <= left || bottom <= top) return null
 
         return runCatching {
-            val sample = Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888)
-            Canvas(sample).drawRect(0f, 0f, sampleW.toFloat(), sampleH.toFloat(), paint)
+            val sw = src.width
+            val sh = src.height
+            if (sw <= 0 || sh <= 0) return@runCatching null
+            val sourcePixels = IntArray(sw * sh)
+            src.getPixels(sourcePixels, 0, sw, 0, 0, sw, sh)
 
-            val pixels = IntArray(sampleW * sampleH)
-            sample.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
-            applyMask(
-                pixels = pixels,
-                width = sampleW,
-                height = sampleH,
-                left = innerLeft * sx,
-                top = innerTop * sx,
-                right = (innerLeft + innerWidth) * sx,
-                bottom = (innerTop + innerHeight) * sx,
-                topFadeRatio = TOP_FADE_RATIO,
-            )
-            sample.setPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+            // 图片实际显示的那块（居中裁剪），保证取的是"看得见的边"
+            val frameW = (right - left).toFloat()
+            val frameH = (bottom - top).toFloat()
+            val fitScale = maxOf(frameW / sw, frameH / sh)
+            val visibleW = frameW / fitScale
+            val visibleH = frameH / fitScale
+            val visibleLeft = (sw - visibleW) / 2f
+            val visibleTop = (sh - visibleH) / 2f
 
-            val radius = (1 + progress * 5f).toInt().coerceIn(1, 8)
-            val blurred = boxBlur(sample, radius)
+            val progress = blurPercent.coerceIn(0, 100) / 100f
+            // 滑块越大，衰减越慢（蔓延越远）；1% ≈ 贴着边就没了
+            val falloff = 3.0f - 2.4f * progress
+            val topFadeDistance = height * TOP_FADE_RATIO
+
+            val pixels = IntArray(width * height)
+
+            for (y in 0 until height) {
+                val fy = y.toFloat()
+                val ny = fy.coerceIn(top, bottom)
+                val v = ((ny - top) / frameH).coerceIn(0f, 1f)
+                val dy = when {
+                    fy < top && top > 0f -> (top - fy) / top
+                    fy > bottom && height - bottom > 0f -> (fy - bottom) / (height - bottom)
+                    else -> 0f
+                }
+                val topFactor = if (topFadeDistance > 0f) {
+                    smoothStep((fy / topFadeDistance).coerceIn(0f, 1f))
+                } else {
+                    1f
+                }
+                for (x in 0 until width) {
+                    val fx = x.toFloat()
+                    // 只有被图片盖住的像素才留透明；左右/上下余量都要画蔓延
+                    if (fx >= left && fx <= right && fy >= top && fy <= bottom) continue
+val nx = fx.coerceIn(left, right)
+                    val u = ((nx - left) / frameW).coerceIn(0f, 1f)
+                    val dx = when {
+                        fx < left && left > 0f -> (left - fx) / left
+                        fx > right && width - right > 0f -> (fx - right) / (width - right)
+                        else -> 0f
+                    }
+                    val t = maxOf(dx, dy)
+                    var alpha = if (t <= 0f) 1f else (1f - t).pow(falloff).coerceIn(0f, 1f)
+                    alpha *= topFactor
+                    if (alpha <= 0.004f) continue
+
+                    val color = sampleEdge(
+                        sourcePixels = sourcePixels,
+                        sourceWidth = sw,
+                        sourceHeight = sh,
+                        visibleLeft = visibleLeft,
+                        visibleTop = visibleTop,
+                        visibleW = visibleW,
+                        visibleH = visibleH,
+                        u = u,
+                        v = v,
+                    )
+                    val a = ((color ushr 24) and 0xFF)
+                    val outA = (a * alpha).toInt()
+                    pixels[y * width + x] = (outA shl 24) or (color and 0x00FFFFFF)
+                }
+            }
+
+            val canvasBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            canvasBitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+
+            // 抹掉分层：半径随滑块 1→5（半分辨率上已经够糊）
+            val radius = (1 + progress * 4f).toInt().coerceIn(1, 5)
+            val blurred = boxBlur(canvasBitmap, radius)
             Bitmap.createScaledBitmap(blurred, outWidth, outHeight, true)
         }.getOrNull()
     }
 
-    private fun applyMask(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        topFadeRatio: Float,
-    ) {
-        val marginLeft = left.coerceAtLeast(0f)
-        val marginTop = top.coerceAtLeast(0f)
-        val marginRight = (width - right).coerceAtLeast(0f)
-        val marginBottom = (height - bottom).coerceAtLeast(0f)
-        val fadeDistance = height * topFadeRatio
-
-        for (y in 0 until height) {
-            val fy = y.toFloat()
-            val topFactor = if (fadeDistance > 0f) {
-                smoothStep((fy / fadeDistance).coerceIn(0f, 1f))
-            } else {
-                1f
-            }
-            for (x in 0 until width) {
-                val fx = x.toFloat()
-                var t = 0f
-                if (marginLeft > 0f && fx < left) t = maxOf(t, (left - fx) / marginLeft)
-                if (marginRight > 0f && fx > right) t = maxOf(t, (fx - right) / marginRight)
-                if (marginTop > 0f && fy < top) t = maxOf(t, (top - fy) / marginTop)
-                if (marginBottom > 0f && fy > bottom) t = maxOf(t, (fy - bottom) / marginBottom)
-
-                var alpha = if (t <= 0f) 1f else (1f - smoothStep(t.coerceIn(0f, 1f)))
-                alpha *= topFactor
-                if (alpha >= 0.999f) continue
-
-                val index = y * width + x
-                val color = pixels[index]
-                val a = (((color ushr 24) and 0xFF) * alpha).toInt()
-                pixels[index] = (a shl 24) or (color and 0x00FFFFFF)
-            }
-        }
+    /** 取图片边缘颜色：u/v 是图片可见区域内的归一化坐标，取最近点的颜色 */
+    private fun sampleEdge(
+        sourcePixels: IntArray,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        visibleLeft: Float,
+        visibleTop: Float,
+        visibleW: Float,
+        visibleH: Float,
+        u: Float,
+        v: Float,
+    ): Int {
+        val px = (visibleLeft + u * visibleW).toInt().coerceIn(0, sourceWidth - 1)
+        val py = (visibleTop + v * visibleH).toInt().coerceIn(0, sourceHeight - 1)
+        return sourcePixels[py * sourceWidth + px]
     }
 
     private fun smoothStep(t: Float): Float = t * t * (3f - 2f * t)
+
+
+    // ------------------------------------------------------------------ 盒式模糊
 
     private fun boxBlur(src: Bitmap, radius: Int): Bitmap {
         if (radius <= 0) return src

@@ -155,13 +155,15 @@ class SettingsAboutLogo : HookFeature {
         }
 
         // ---- 2) 蔓延：画到卡片背景上 ----
-        // 禁止蔓延 / 不裁切：都不画蔓延，并把原生背景还原
+        // 禁止蔓延：连系统原生背景自带的那层「原图色晕」一起清掉，否则底部还是原图的颜色
         if (!config.spreadEnabled) {
             val previous = Views.findById(decor, backgroundId) as? ImageView
-            if (previous != null && glowStamp.remove(previous) != null) {
-                restoreDrawable(previous)
+            if (previous != null && glowStamp[previous] != CLEARED_STAMP) {
+                remember(previous)
+                previous.setImageDrawable(null)
+                glowStamp[previous] = CLEARED_STAMP
                 appliedDrawable.remove(previous)
-                log("蔓延已关闭（禁止蔓延 / 不裁切），原生背景已还原")
+                log("禁止蔓延：已清掉卡片背景（含系统原生色晕）")
             }
             return
         }
@@ -288,6 +290,9 @@ class SettingsAboutLogo : HookFeature {
         const val MAX_ATTEMPT = 6
         const val RETRY_DELAY_MS = 250L
         const val REASSERT_DELAY_MS = 500L
+
+        /** 标记：背景被我们清空过（不是真蔓延图） */
+        const val CLEARED_STAMP = -1L
         const val PING_INTERVAL_MS = 10L * 60L * 1000L
     }
 }
