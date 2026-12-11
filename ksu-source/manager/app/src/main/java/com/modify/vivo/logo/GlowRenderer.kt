@@ -1,6 +1,8 @@
 package com.modify.vivo.logo
 
 import android.graphics.Bitmap
+import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.pow
 
 /**
@@ -85,16 +87,16 @@ object GlowRenderer {
                 }
                 for (x in 0 until width) {
                     val fx = x.toFloat()
-                    // 只有被图片盖住的像素才留透明；左右/上下余量都要画蔓延
-                    if (fx >= left && fx <= right && fy >= top && fy <= bottom) continue
-val nx = fx.coerceIn(left, right)
+                    // 图片覆盖处也填 alpha=1：被图片盖住看不见，但留透明会让模糊把"缺口"拖到图片边缘
+                    val nx = fx.coerceIn(left, right)
                     val u = ((nx - left) / frameW).coerceIn(0f, 1f)
                     val dx = when {
                         fx < left && left > 0f -> (left - fx) / left
                         fx > right && width - right > 0f -> (fx - right) / (width - right)
                         else -> 0f
                     }
-                    val t = maxOf(dx, dy)
+                    // 欧氏距离：角上圆滑过渡（max 会变成方形等值线，角上像直角）
+                    val t = min(1f, sqrt(dx * dx + dy * dy))
                     var alpha = if (t <= 0f) 1f else (1f - t).pow(falloff).coerceIn(0f, 1f)
                     alpha *= topFactor
                     if (alpha <= 0.004f) continue
