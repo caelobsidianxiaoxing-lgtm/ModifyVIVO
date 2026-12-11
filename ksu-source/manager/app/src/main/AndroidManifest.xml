@@ -42,6 +42,12 @@
             android:authorities="com.modify.vivo.device"
             android:exported="true" />
 
+        <!-- 账号区自定义：被注入的「设置」只读拿文字和头像（写操作一律拒绝） -->
+        <provider
+            android:name=".account.AccountProvider"
+            android:authorities="com.modify.vivo.account"
+            android:exported="true" />
+
         <!-- ========== LSPosed 模块声明（只登记，不注入目标应用） ========== -->
         <meta-data
             android:name="xposedmodule"

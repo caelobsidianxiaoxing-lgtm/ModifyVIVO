@@ -68,6 +68,7 @@ private const val MODULE_PAGE_TITLE = "模块"
 /** 会真正跳转的条目 id（其余条目仍是占位） */
 private const val ENTRY_SYSTEM_CARD = "system_card"
 private const val ENTRY_DEVICE_INFO = "device_info"
+private const val ENTRY_ACCOUNT = "account"
 
 private data class ModuleEntry(
     val id: String,
@@ -160,6 +161,7 @@ fun ModulePager(
         when (id) {
             ENTRY_SYSTEM_CARD -> navigator.push(Route.SystemCard)
             ENTRY_DEVICE_INFO -> navigator.push(Route.DeviceInfo)
+            ENTRY_ACCOUNT -> navigator.push(Route.AccountInfo)
         }
     }
     when (LocalUiMode.current) {

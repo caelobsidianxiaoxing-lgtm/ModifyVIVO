@@ -35,4 +35,9 @@ sealed interface Route : NavKey, Parcelable {
     @Parcelize
     @Serializable
     data object DeviceInfo : Route
+
+    /** 模块 → 账号区文字与头像 */
+    @Parcelize
+    @Serializable
+    data object AccountInfo : Route
 }

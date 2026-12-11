@@ -15,5 +15,7 @@ object FeatureRegistry {
         "com.modify.vivo.hook.feature.settings_about_logo.SettingsAboutLogo",
         // 关于手机 → 型号 / 参数行文字、底部图标、问号气泡自定义
         "com.modify.vivo.hook.feature.settings_about_device.SettingsAboutDevice",
+        // 设置首页 → 账号区名字 / 小标题 / 圆形头像
+        "com.modify.vivo.hook.feature.settings_home_account.SettingsHomeAccount",
     )
 }

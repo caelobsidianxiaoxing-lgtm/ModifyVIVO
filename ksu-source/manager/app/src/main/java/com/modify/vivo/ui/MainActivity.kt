@@ -58,6 +58,7 @@ import com.modify.vivo.ui.navigation3.Navigator
 import com.modify.vivo.ui.navigation3.Route
 import com.modify.vivo.ui.navigation3.rememberNavigator
 import com.modify.vivo.ui.screen.about.AboutScreen
+import com.modify.vivo.ui.screen.accountinfo.AccountInfoScreen
 import com.modify.vivo.ui.screen.colorpalette.ColorPaletteScreen
 import com.modify.vivo.ui.screen.deviceinfo.DeviceInfoScreen
 import com.modify.vivo.ui.screen.home.HomePager
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
                             entry<Route.SystemCard>(swipeDismiss = swipeDismiss) { SystemCardScreen() }
                             entry<Route.DeviceInfo>(swipeDismiss = swipeDismiss) { DeviceInfoScreen() }
+                            entry<Route.AccountInfo>(swipeDismiss = swipeDismiss) { AccountInfoScreen() }
                         }
                     }
 
