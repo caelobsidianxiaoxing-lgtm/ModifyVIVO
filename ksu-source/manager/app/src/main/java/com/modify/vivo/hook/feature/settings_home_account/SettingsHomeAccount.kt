@@ -3,16 +3,18 @@ package com.modify.vivo.hook.feature.settings_home_account
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewParent
 import android.widget.ImageView
 import android.widget.TextView
@@ -61,7 +63,16 @@ class SettingsHomeAccount : HookFeature {
     private val originalDrawable = WeakHashMap<ImageView, Drawable?>()
     private val originalBackground = WeakHashMap<ImageView, Drawable?>()
     private val originalForeground = WeakHashMap<ImageView, Drawable?>()
+    private val originalClip = WeakHashMap<ImageView, Boolean>()
+    private val originalOutline = WeakHashMap<ImageView, ViewOutlineProvider?>()
     private val avatarCache = WeakHashMap<ImageView, Pair<String, Drawable>>()
+
+    /** 椭圆 outline：给头像控件用，硬裁成正圆 */
+    private val ovalOutline = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setOval(0, 0, view.width, view.height)
+        }
+    }
 
     private var avatarLogged = false
     private var avatarMissLogged = false
@@ -394,25 +405,32 @@ class SettingsHomeAccount : HookFeature {
         return drawable
     }
 
-    /** 居中裁剪铺满控件 + 圆形蒙版（抗锯齿） */
+    /**
+     * 居中裁剪 + 圆形（抗锯齿）。
+     *
+     * 用 BitmapShader 直接「拿图填圆」，不依赖 PorterDuff 的 DST_IN 蒙版：
+     * 圆外天然是透明的，任何 ROM/渲染路径都不会把它画成方块。
+     */
     private fun circleAvatar(width: Int, height: Int, source: Bitmap): Bitmap? {
         if (width <= 0 || height <= 0) return null
         if (source.isRecycled) return null
         return runCatching {
+            val crop = cropRect(source, width, height)
             val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(
-                source,
-                cropRect(source, width, height),
-                RectF(0f, 0f, width.toFloat(), height.toFloat()),
-                paint,
-            )
-            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val scale = maxOf(width.toFloat() / crop.width(), height.toFloat() / crop.height())
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(-crop.left * scale, -crop.top * scale)
+                postTranslate(
+                    (width - crop.width() * scale) / 2f,
+                    (height - crop.height() * scale) / 2f,
+                )
             }
-            val radius = minOf(width, height) / 2f
-            canvas.drawCircle(width / 2f, height / 2f, radius, maskPaint)
+            shader.setLocalMatrix(matrix)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+            canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, paint)
             output
         }.getOrNull()
     }
@@ -454,7 +472,23 @@ class SettingsHomeAccount : HookFeature {
                     view.foreground = null
                 }
             }
+            forceCircleClip(view)
         }.onFailure { log("准备头像控件失败：$it") }
+    }
+
+    /**
+     * 在**控件层面**硬裁圆：给 ImageView 一个椭圆 outline 并打开 clipToOutline。
+     *
+     * 这样不管位图本身长什么样（哪怕是方的），画出来一定是正圆。
+     */
+    private fun forceCircleClip(view: ImageView) {
+        if (!originalClip.containsKey(view)) {
+            originalClip[view] = view.clipToOutline
+            originalOutline[view] = view.outlineProvider
+        }
+        if (view.outlineProvider !== ovalOutline) view.outlineProvider = ovalOutline
+        if (!view.clipToOutline) view.clipToOutline = true
+        view.invalidateOutline()
     }
 
     private fun restoreAvatar() {
@@ -468,16 +502,31 @@ class SettingsHomeAccount : HookFeature {
         originalForeground.forEach { (view, drawable) ->
             runCatching { view.foreground = drawable }
         }
+        originalClip.forEach { (view, clip) ->
+            runCatching { view.clipToOutline = clip }
+        }
+        originalOutline.forEach { (view, provider) ->
+            runCatching {
+                view.outlineProvider = provider
+                view.invalidateOutline()
+            }
+        }
         originalDrawable.clear()
         originalBackground.clear()
         originalForeground.clear()
+        originalClip.clear()
+        originalOutline.clear()
         avatarCache.clear()
     }
 
     // ---------------------------------------------------------------- 还原
 
     private fun restoreAll(decor: View) {
-        if (originalText.isEmpty() && originalDrawable.isEmpty() && originalBackground.isEmpty()) return
+        if (originalText.isEmpty() && originalDrawable.isEmpty() && originalBackground.isEmpty() &&
+            originalClip.isEmpty()
+        ) {
+            return
+        }
         val previous = config
         config = null // 先关掉替换，免得还原时又被自己的 hook 改写
         originalText.forEach { (view, text) ->
