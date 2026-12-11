@@ -99,8 +99,13 @@ class SystemCardState(
         refreshPreview()
     }
 
-    /** 切模式：立刻存盘 + 重画预览（蔓延在「不裁切」下自动不生成） */
-    fun setUseOriginal(value: Boolean) {
+    /**
+     * 切模式：立刻存盘 + 重画预览（蔓延在「不裁切」下自动不生成）。
+     *
+     * 命名不能叫 setUseOriginal：上面的 `var useOriginal` 生成的 setter 已经占了
+     * `setUseOriginal(Z)V` 这个 JVM 签名，重名会报 CONFLICTING_JVM_DECLARATIONS。
+     */
+    fun applyUseOriginal(value: Boolean) {
         if (value == useOriginal) return
         useOriginal = value
         LogoStore.setUseOriginal(context, value)
