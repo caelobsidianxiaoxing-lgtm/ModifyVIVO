@@ -191,7 +191,7 @@ private fun AvatarCardMaterial(state: AccountInfoState, onPick: () -> Unit) {
                     Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
                         Text("选择头像")
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = state::clearAvatar, modifier = Modifier.fillMaxWidth()) {
                         Text("清除头像")
                     }

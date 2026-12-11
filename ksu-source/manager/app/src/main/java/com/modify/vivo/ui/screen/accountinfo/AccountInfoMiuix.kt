@@ -228,6 +228,7 @@ private fun AvatarCardMiuix(state: AccountInfoState, onPick: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
+                    Spacer(Modifier.height(10.dp))
                     TextButton(
                         text = "清除头像",
                         onClick = state::clearAvatar,

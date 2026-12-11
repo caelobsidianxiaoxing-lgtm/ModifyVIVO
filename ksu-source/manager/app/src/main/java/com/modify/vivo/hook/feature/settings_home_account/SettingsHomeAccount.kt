@@ -64,6 +64,9 @@ class SettingsHomeAccount : HookFeature {
     private val avatarCache = WeakHashMap<ImageView, Pair<String, Drawable>>()
 
     private var avatarLogged = false
+    private var avatarMissLogged = false
+    private var sizePendingLogged = false
+    private var imageNullLogged = false
     private var missLogged = false
     private var disabledLogged = false
 
@@ -96,10 +99,14 @@ class SettingsHomeAccount : HookFeature {
                                 runCatching { applyAll(activity, decor) }
                                     .onFailure { log("执行失败：" + it) }
                             }
-                            decor.postDelayed({
-                                runCatching { applyAll(activity, decor) }
-                                    .onFailure { log("补一次失败：" + it) }
-                            }, REASSERT_DELAY_MS)
+                            // 首页的账号卡在 RecyclerView 里，onResume 时往往还没创建/没测量，
+                            // 所以要在一段时间内多补几次，直到拿到真实尺寸
+                            for (delay in RETRY_DELAYS) {
+                                decor.postDelayed({
+                                    runCatching { applyAll(activity, decor) }
+                                        .onFailure { log("补一次失败：" + it) }
+                                }, delay)
+                            }
                         }
                     }
                 },
@@ -160,14 +167,21 @@ class SettingsHomeAccount : HookFeature {
                 if (!cfg.enabled || !cfg.hasAvatar) return@runCatching
                 val view = param.thisObject as? ImageView ?: return@runCatching
                 if (!isAvatarView(view)) return@runCatching
+                // 列表刚绑定时控件还没测量（0×0），等它 post 出来再套我们的图
+                if (view.width <= 0 || view.height <= 0) {
+                    view.post {
+                        runCatching {
+                            val latest = config ?: return@runCatching
+                            if (latest.enabled && latest.hasAvatar) applyAvatarToView(view, latest)
+                        }
+                    }
+                    return@runCatching
+                }
                 val drawable = avatarDrawable(view, cfg) ?: return@runCatching
                 if (param.args.getOrNull(0) === drawable) return@runCatching
                 prepareAvatarView(view)
                 param.args[0] = drawable
-                if (!avatarLogged) {
-                    avatarLogged = true
-                    log("已替换头像：" + view.width + "x" + view.height + "（圆形裁剪）")
-                }
+                logAvatarOnce(view)
             }
         }
     }
@@ -220,15 +234,44 @@ class SettingsHomeAccount : HookFeature {
             restoreAvatar()
             return
         }
-        val view = avatarView(decor) ?: return
-        val drawable = avatarDrawable(view, cfg) ?: return
+        val view = avatarView(decor)
+        if (view == null) {
+            if (!avatarMissLogged) {
+                avatarMissLogged = true
+                log("没找到头像控件（id=android:id/icon），等列表建好后重试")
+            }
+            return
+        }
+        applyAvatarToView(view, cfg)
+    }
+
+    /** 对某个头像控件落我们的圆形图（尺寸没测量就先记一笔，等重试） */
+    private fun applyAvatarToView(view: ImageView, cfg: AccountSource.Config) {
+        if (view.width <= 0 || view.height <= 0) {
+            if (!sizePendingLogged) {
+                sizePendingLogged = true
+                log("头像控件还没测量（" + view.width + "x" + view.height + "），等布局后再补")
+            }
+            return
+        }
+        val drawable = avatarDrawable(view, cfg)
+        if (drawable == null) {
+            if (!imageNullLogged) {
+                imageNullLogged = true
+                log("拿不到头像图（provider 没起或没图），先不换")
+            }
+            return
+        }
         if (view.drawable === drawable) return
         prepareAvatarView(view)
         view.setImageDrawable(drawable)
-        if (!avatarLogged) {
-            avatarLogged = true
-            log("已替换头像：" + view.width + "x" + view.height + "（圆形裁剪）")
-        }
+        logAvatarOnce(view)
+    }
+
+    private fun logAvatarOnce(view: ImageView) {
+        if (avatarLogged) return
+        avatarLogged = true
+        log("已替换头像：" + view.width + "x" + view.height + "（圆形裁剪）")
     }
 
     // ---------------------------------------------------------------- 定位
@@ -400,6 +443,8 @@ class SettingsHomeAccount : HookFeature {
         }
         restoreAvatar()
         avatarLogged = false
+        avatarMissLogged = false
+        sizePendingLogged = false
         if (previous != null) AccountSource.invalidate()
         log("已恢复默认")
     }
@@ -421,6 +466,8 @@ class SettingsHomeAccount : HookFeature {
         val AVATAR_ID = android.R.id.icon
 
         const val MAX_ANCESTOR = 12
-        const val REASSERT_DELAY_MS = 600L
+
+        /** 首页账号卡在 RecyclerView 里，晚于 onResume 建好，这几个时间点各补一次 */
+        val RETRY_DELAYS = longArrayOf(150L, 400L, 900L, 1600L, 2600L)
     }
 }
