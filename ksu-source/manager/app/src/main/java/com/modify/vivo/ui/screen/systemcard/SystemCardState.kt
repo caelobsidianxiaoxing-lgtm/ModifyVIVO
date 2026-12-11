@@ -2,22 +2,16 @@ package com.modify.vivo.ui.screen.systemcard
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.modify.vivo.hook.PingProvider
-import com.modify.vivo.logo.GlowRenderer
 import com.modify.vivo.logo.LogoStore
 import com.modify.vivo.util.RootShell
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +22,8 @@ import kotlinx.coroutines.withContext
 /**
  * 「模块 → 系统卡片修改」二级页的全部状态与动作。
  *
- * 图片 / 参数存在本 App 私有目录，注入端通过 `com.modify.vivo.logo` 只读拿。
+ * 图片存在本 App 私有目录，注入端通过 `com.modify.vivo.logo` 只读拿；
+ * 只替换图片，不做颜色蔓延。
  */
 @Stable
 class SystemCardState(
@@ -37,8 +32,6 @@ class SystemCardState(
 ) {
     var hasImage by mutableStateOf(false)
         private set
-    var blurPercent by mutableIntStateOf(LogoStore.BLUR_DEFAULT)
-        private set
     var preview by mutableStateOf<Bitmap?>(null)
         private set
     var status by mutableStateOf<String?>(null)
@@ -46,41 +39,36 @@ class SystemCardState(
     var busy by mutableStateOf(false)
         private set
 
-    /** 最近有没有被注入到「设置」：读注入回执 */
-    var injected by mutableStateOf(false)
+    /** 注入状态：最近一次「设置」进程上报回执的时间戳，0 表示从来没收到过 */
+    var lastPingAt by mutableStateOf(0L)
         private set
-
-    private var source: Bitmap? = null
-    private var renderedBlur = -1
-    private var renderedSource: Bitmap? = null
 
     init {
         reload()
-        refreshInjection()
     }
 
     fun reload() {
         hasImage = LogoStore.hasImage(context)
-        blurPercent = LogoStore.blur(context)
-        source = LogoStore.loadImage(context)
-        renderedBlur = -1
-        renderedSource = null
-        refreshPreview()
+        preview = LogoStore.loadImage(context)
         refreshInjection()
     }
 
     fun refreshInjection() {
         val prefs = context.getSharedPreferences(PingProvider.PREFS, Context.MODE_PRIVATE)
-        val last = prefs.getLong(TARGET_PACKAGE, 0L)
-        injected = last > 0L && System.currentTimeMillis() - last <= INJECT_WINDOW_MS
+        lastPingAt = prefs.getLong(TARGET_PACKAGE, 0L)
     }
 
-    /** 滑块每动一次都调，预览立刻跟着变。 */
-    fun setBlur(value: Int) {
-        val safe = value.coerceIn(LogoStore.BLUR_MIN, LogoStore.BLUR_MAX)
-        if (safe == blurPercent) return
-        blurPercent = safe
-        refreshPreview()
+    /** 注入状态文案：多久以前收到过回执 */
+    fun injectionText(): String {
+        val at = lastPingAt
+        if (at <= 0L) return "还没收到「设置」的注入回执"
+        val minutes = ((System.currentTimeMillis() - at) / 60000L).coerceAtLeast(0L)
+        return when {
+            minutes < 1L -> "刚刚注入过「设置」"
+            minutes < 60L -> minutes.toString() + " 分钟前注入过「设置」"
+            minutes < 60L * 24L -> (minutes / 60L).toString() + " 小时前注入过「设置」"
+            else -> (minutes / (60L * 24L)).toString() + " 天前注入过「设置」"
+        }
     }
 
     fun pick(uri: Uri?) {
@@ -123,7 +111,7 @@ class SystemCardState(
     fun apply() {
         busy = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { LogoStore.apply(context, blurPercent) }
+            val ok = withContext(Dispatchers.IO) { LogoStore.apply(context) }
             if (!ok) {
                 busy = false
                 status = "还没有选图片"
@@ -143,62 +131,8 @@ class SystemCardState(
         }.getOrDefault(false)
     }
 
-    private fun refreshPreview() {
-        val src = source
-        if (src == null) {
-            preview = null
-            renderedBlur = -1
-            renderedSource = null
-            return
-        }
-        if (renderedSource === src && renderedBlur == blurPercent) return
-        preview = runCatching { compose(src, blurPercent) }.getOrNull()
-        renderedBlur = blurPercent
-        renderedSource = src
-    }
-
     private companion object {
         const val TARGET_PACKAGE = "com.android.settings"
-        const val INJECT_WINDOW_MS = 30L * 60L * 1000L
-
-        const val PREVIEW_W = 900
-        const val PREVIEW_H = 627
-
-        // 真机上图片在卡片里的位置：宽 1260/1440、高 831/1004、左边距 90/1440
-        const val LEFT_RATIO = 90f / 1440f
-        const val WIDTH_RATIO = 1260f / 1440f
-        const val HEIGHT_RATIO = 831f / 1004f
-
-        /** 预览 = 蔓延背景 + 图片本体，和注入端同一套算法 */
-        fun compose(src: Bitmap, blurPercent: Int): Bitmap {
-            val out = Bitmap.createBitmap(PREVIEW_W, PREVIEW_H, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            val left = LEFT_RATIO * PREVIEW_W
-            val top = 0f
-            val width = WIDTH_RATIO * PREVIEW_W
-            val height = HEIGHT_RATIO * PREVIEW_H
-
-            val glow = GlowRenderer.render(
-                src = src,
-                outWidth = PREVIEW_W,
-                outHeight = PREVIEW_H,
-                innerLeft = left,
-                innerTop = top,
-                innerWidth = width,
-                innerHeight = height,
-                blurPercent = blurPercent,
-            )
-            if (glow != null) {
-                canvas.drawBitmap(glow, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
-            }
-            canvas.drawBitmap(
-                src,
-                Rect(0, 0, src.width, src.height),
-                RectF(left, top, left + width, top + height),
-                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
-            )
-            return out
-        }
     }
 }
 

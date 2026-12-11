@@ -1,8 +1,14 @@
 package com.modify.vivo.hook.feature.settings_about_logo
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -15,16 +21,17 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.WeakHashMap
 
 /**
- * 功能：设置 → 关于手机 → 顶部「系统版本」图片替换 + 卡片内颜色蔓延。
+ * 功能：设置 → 关于手机 → 顶部「系统版本」图片替换（带圆角裁切）。
  *
  * 现场结构（真机 dumpsys 抓的）：
- *   FrameLayout #vv_origin_ocean_card_view            0,0-1440,1004   卡片
+ *   FrameLayout #vv_origin_ocean_card_view            0,0-1440,1004
  *     VideoView   #origin_logo_video                  GONE
- *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景 ← 蔓延图放这里
+ *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景（本功能不碰）
  *     VGridFrameLayout #origin_logo_image_grid_layout 0,0-1440,831
- *       ImageView #origin_logo_image                  90,0-1350,831    真正的图片 1260×831
+ *       ImageView #origin_logo_image                  90,0-1350,831    ← 只换这个
  *
  * 只改内存里的 View，不写任何文件、不碰系统分区。
+ * 图来自管理器 App 的 ContentProvider，读不到就什么都不做。
  */
 class SettingsAboutLogo : HookFeature {
 
@@ -35,6 +42,7 @@ class SettingsAboutLogo : HookFeature {
     private val appliedStamp = WeakHashMap<View, Long>()
     private var missLogged = false
     private var disabledLogged = false
+    private var lastPingAt = 0L
 
     override fun hook(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != TARGET) return
@@ -52,6 +60,7 @@ class SettingsAboutLogo : HookFeature {
                     val activity = param.thisObject as? Activity ?: return
                     runCatching {
                         if (activity.packageName != TARGET) return@runCatching
+                        reportAlive(activity)
                         val decor = activity.window?.decorView ?: return@runCatching
                         decor.post {
                             runCatching { applyTo(activity, decor, 0) }
@@ -62,6 +71,19 @@ class SettingsAboutLogo : HookFeature {
             },
         )
         log("已装载，进程=" + lpparam.processName)
+    }
+
+    /** 主动回执：设置进程一有 Activity 出现就告诉管理器「注入确实生效了」。 */
+    private fun reportAlive(activity: Activity) {
+        val now = System.currentTimeMillis()
+        if (now - lastPingAt < PING_INTERVAL_MS) return
+        lastPingAt = now
+        runCatching {
+            activity.contentResolver.insert(
+                Uri.parse("content://" + PING_AUTHORITY + "/" + activity.packageName),
+                null,
+            )
+        }.onFailure { log("回执失败：" + it) }
     }
 
     private fun applyTo(activity: Activity, decor: View, attempt: Int) {
@@ -78,12 +100,12 @@ class SettingsAboutLogo : HookFeature {
                 disabledLogged = true
                 log("配置未启用（enabled=false / 没图）：先去管理器里选图并点「应用」")
             }
-            restore(activity, decor)
+            restore(decor, activity)
             return
         }
+        disabledLogged = false
 
         val logoId = Views.idOf(activity, TARGET, ID_LOGO)
-        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
         if (logoId == 0) {
             log("解析不到 id/$ID_LOGO")
             return
@@ -109,7 +131,7 @@ class SettingsAboutLogo : HookFeature {
             return
         }
 
-        val stamp = config.stamp * 1000L + config.blurPercent.toLong()
+        val stamp = config.stamp
         val current = appliedDrawable[logo]
         if (appliedStamp[logo] == stamp && current != null && logo.drawable === current) return
 
@@ -122,27 +144,13 @@ class SettingsAboutLogo : HookFeature {
 
         remember(logo)
         val res = activity.resources
-        val fg = BitmapDrawable(res, bitmap).apply { gravity = Gravity.FILL }
-        logo.setImageDrawable(fg)
-        appliedDrawable[logo] = fg
+        val rounded = roundedBitmap(bitmap, CORNER_RADIUS_RATIO)
+        val drawable = BitmapDrawable(res, rounded).apply { gravity = Gravity.FILL }
+        logo.setImageDrawable(drawable)
+        appliedDrawable[logo] = drawable
         appliedStamp[logo] = stamp
 
-        val background = Views.findById(decor, backgroundId) as? ImageView
-        if (DEBUG_LAYOUT) logLayout(logo, background)
-        if (background != null) {
-            val glow = GlowFactory.make(bitmap, logo, background, config.blurPercent)
-            if (glow != null) {
-                remember(background)
-                val bg = BitmapDrawable(res, glow).apply { gravity = Gravity.FILL }
-                background.setImageDrawable(bg)
-                appliedDrawable[background] = bg
-            } else {
-                log("蔓延图生成失败（背景尺寸 " + background.width + "x" + background.height + "）")
-            }
-        } else {
-            log("没找到 id/$ID_LOGO_BG，只换图不蔓延")
-        }
-
+        // 有些 ROM 会在 onResume 之后用自己的 Runnable 把图设回去，兜一次
         decor.postDelayed({
             runCatching {
                 val keep = appliedDrawable[logo] ?: return@runCatching
@@ -151,44 +159,32 @@ class SettingsAboutLogo : HookFeature {
         }, REASSERT_DELAY_MS)
 
         log("已替换：" + logo.width + "x" + logo.height + "，图 " + bitmap.width + "x" + bitmap.height +
-            "，模糊 " + config.blurPercent + "%，stamp=" + config.stamp)
+            "，圆角 " + (rounded.width * CORNER_RADIUS_RATIO).toInt() + "px，stamp=" + config.stamp)
     }
 
-    /** 打一条布局日志：真机上图片/背景/容器的真实位置，用来核对蔓延几何（对照 App 预览）。 */
-    private fun logLayout(logo: View, background: View?) {
-        if (background == null) {
-            log("布局：logo " + logo.width + "x" + logo.height + "，没找到背景 View")
-            return
-        }
-        val fgPos = IntArray(2)
-        val bgPos = IntArray(2)
-        logo.getLocationOnScreen(fgPos)
-        background.getLocationOnScreen(bgPos)
-        val dx = fgPos[0] - bgPos[0]
-        val dy = fgPos[1] - bgPos[1]
-        log(
-            "布局：logo " + logo.width + "x" + logo.height + " scaleType=" + (logo as? ImageView)?.scaleType +
-                "；bg " + background.width + "x" + background.height + " scaleType=" + (background as? ImageView)?.scaleType +
-                "；偏移(" + dx + "," + dy + ")" +
-                "；左右余量 " + dx + "/" + (background.width - dx - logo.width) +
-                "，底部余量 " + (background.height - dy - logo.height)
-        )
+    /** 圆角裁切：把图先画进一张圆角矩形裁切过的位图，再交给 ImageView 铺满。 */
+    private fun roundedBitmap(src: Bitmap, radiusRatio: Float): Bitmap {
+        val width = src.width
+        val height = src.height
+        if (width <= 0 || height <= 0) return src
+        val radius = minOf(width, height) * radiusRatio
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val path = Path()
+        path.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, Path.Direction.CW)
+        canvas.clipPath(path)
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return output
     }
 
-    private fun restore(activity: Activity, decor: View) {
+    private fun restore(decor: View, activity: Activity) {
         val logoId = Views.idOf(activity, TARGET, ID_LOGO)
-        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
         val logo = Views.findById(decor, logoId)
-        val background = Views.findById(decor, backgroundId)
-        val hadApplied = (logo != null && appliedStamp.remove(logo) != null) ||
-            (background != null && appliedDrawable.remove(background) != null)
-        logo?.let {
-            restoreDrawable(it)
-            appliedDrawable.remove(it)
-        }
-        background?.let {
-            restoreDrawable(it)
-            appliedDrawable.remove(it)
+        val hadApplied = logo != null && appliedStamp.remove(logo) != null
+        if (logo != null) {
+            restoreDrawable(logo)
+            appliedDrawable.remove(logo)
         }
         if (hadApplied) {
             originals.clear()
@@ -217,11 +213,15 @@ class SettingsAboutLogo : HookFeature {
     private companion object {
         const val TARGET = "com.android.settings"
         const val ID_LOGO = "origin_logo_image"
-        const val ID_LOGO_BG = "origin_logo_image_bg"
+        const val PING_AUTHORITY = "com.modify.vivo.lsp_ping"
         const val TAG = "[ModifyVIVO/logo] "
+
+        /** 圆角半径 = 图片短边 × 这个比例（App 预览用的是同一个数） */
+        const val CORNER_RADIUS_RATIO = 0.08f
+
         const val MAX_ATTEMPT = 4
         const val RETRY_DELAY_MS = 250L
         const val REASSERT_DELAY_MS = 500L
-        const val DEBUG_LAYOUT = true
+        const val PING_INTERVAL_MS = 10L * 60L * 1000L
     }
 }

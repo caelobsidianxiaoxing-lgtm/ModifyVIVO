@@ -8,12 +8,12 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 
 /**
- * 只读通道：给被注入的「设置」进程拿图片和参数。
+ * 只读通道：给被注入的「设置」进程拿图和开关。
  *
- *   content://com.modify.vivo.logo/config  → 一行三列 enabled / blur / stamp
+ *   content://com.modify.vivo.logo/config  → 一行两列 enabled / stamp
  *   content://com.modify.vivo.logo/image   → 裁剪好的 PNG（只能读）
  *
- * 写操作一律拒绝（返回 null / 0），所以别人最多只能读到这张图，改不了任何东西。
+ * 写操作一律拒绝（返回 null / 0），所以别人最多只能读到这张图。
  */
 class LogoProvider : ContentProvider() {
 
@@ -30,7 +30,7 @@ class LogoProvider : ContentProvider() {
         if (uri.lastPathSegment != PATH_CONFIG) return null
         val enabled = if (LogoStore.isEnabled(ctx) && LogoStore.hasImage(ctx)) 1 else 0
         val cursor = MatrixCursor(COLUMNS)
-        cursor.addRow(arrayOf<Any>(enabled, LogoStore.blur(ctx), LogoStore.stamp(ctx)))
+        cursor.addRow(arrayOf<Any>(enabled, LogoStore.stamp(ctx)))
         return cursor
     }
 
@@ -65,6 +65,6 @@ class LogoProvider : ContentProvider() {
         const val PATH_CONFIG = "config"
         const val PATH_IMAGE = "image"
         const val MODE_READ = "r"
-        val COLUMNS = arrayOf("enabled", "blur", "stamp")
+        val COLUMNS = arrayOf("enabled", "stamp")
     }
 }
