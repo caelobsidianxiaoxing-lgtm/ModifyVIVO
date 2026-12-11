@@ -221,7 +221,7 @@ private fun ModeCardMiuix(state: SystemCardState) {
                 )
             },
             checked = state.useOriginal,
-            onCheckedChange = state::setUseOriginal,
+            onCheckedChange = state::applyUseOriginal,
         )
     }
 }

@@ -180,7 +180,7 @@ private fun ModeCardMaterial(state: SystemCardState) {
                     "开启后不裁剪：小图会被放大，四周可能留白"
                 },
                 checked = state.useOriginal,
-                onCheckedChange = state::setUseOriginal,
+                onCheckedChange = state::applyUseOriginal,
             )
         }),
     )
