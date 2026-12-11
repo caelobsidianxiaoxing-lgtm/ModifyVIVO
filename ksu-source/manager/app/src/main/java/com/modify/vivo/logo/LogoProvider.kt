@@ -10,10 +10,10 @@ import android.os.ParcelFileDescriptor
 /**
  * 只读通道：给被注入的「设置」进程拿图和开关。
  *
- *   content://com.modify.vivo.logo/config  → 一行两列 enabled / stamp
- *   content://com.modify.vivo.logo/image   → 裁剪好的 PNG（只能读）
+ *   content://com.modify.vivo.logo/config  → 一行五列 enabled / blur / stamp / no_spread / no_crop
+ *   content://com.modify.vivo.logo/image   → 原图 PNG（只能读）
  *
- * 写操作一律拒绝（返回 null / 0），所以别人最多只能读到这张图。
+ * 写操作一律拒绝（返回 null / 0）。
  */
 class LogoProvider : ContentProvider() {
 
@@ -30,8 +30,15 @@ class LogoProvider : ContentProvider() {
         if (uri.lastPathSegment != PATH_CONFIG) return null
         val enabled = if (LogoStore.isEnabled(ctx) && LogoStore.hasImage(ctx)) 1 else 0
         val cursor = MatrixCursor(COLUMNS)
-        val useOriginal = if (LogoStore.useOriginal(ctx)) 1 else 0
-        cursor.addRow(arrayOf<Any>(enabled, LogoStore.blur(ctx), LogoStore.stamp(ctx), useOriginal))
+        cursor.addRow(
+            arrayOf<Any>(
+                enabled,
+                LogoStore.blur(ctx),
+                LogoStore.stamp(ctx),
+                if (LogoStore.noSpread(ctx)) 1 else 0,
+                if (LogoStore.noCrop(ctx)) 1 else 0,
+            ),
+        )
         return cursor
     }
 
@@ -66,6 +73,6 @@ class LogoProvider : ContentProvider() {
         const val PATH_CONFIG = "config"
         const val PATH_IMAGE = "image"
         const val MODE_READ = "r"
-        val COLUMNS = arrayOf("enabled", "blur", "stamp", "use_original")
+        val COLUMNS = arrayOf("enabled", "blur", "stamp", "no_spread", "no_crop")
     }
 }

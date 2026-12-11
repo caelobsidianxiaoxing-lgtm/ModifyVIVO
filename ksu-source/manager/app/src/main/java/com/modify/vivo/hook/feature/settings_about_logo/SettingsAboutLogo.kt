@@ -139,8 +139,8 @@ class SettingsAboutLogo : HookFeature {
         // ---- 1) 图片：按控件尺寸裁好 + 圆角 ----
         if (imageStamp[logo] != config.stamp || appliedDrawable[logo] == null) {
             remember(logo)
-            val target = if (config.useOriginal) {
-                fitInsideRounded(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
+            val target = if (config.noCrop) {
+                placeOriginalRounded(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
             } else {
                 fitAndRound(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
             }
@@ -159,13 +159,13 @@ class SettingsAboutLogo : HookFeature {
         }
 
         // ---- 2) 蔓延：画到卡片背景上 ----
-        // 不裁切模式：蔓延自动关闭，并把原生背景还原回去
-        if (config.useOriginal) {
+        // 禁止蔓延 / 不裁切：都不画蔓延，并把原生背景还原
+        if (!config.spreadEnabled) {
             val previous = Views.findById(decor, backgroundId) as? ImageView
             if (previous != null && glowStamp.remove(previous) != null) {
                 restoreDrawable(previous)
                 appliedDrawable.remove(previous)
-                log("不裁切模式：蔓延已关闭，原生背景已还原")
+                log("蔓延已关闭（禁止蔓延 / 不裁切），原生背景已还原")
             }
             return
         }
@@ -219,24 +219,38 @@ class SettingsAboutLogo : HookFeature {
         return output
     }
 
-    /** 不裁切：整张图等比缩放进目标框（小图放大），居中，带圆角，四周透明。 */
-    private fun fitInsideRounded(src: Bitmap, targetW: Int, targetH: Int, radiusRatio: Float): Bitmap {
+    /**
+     * 真的不裁切：**不裁剪、不缩放**，原图按 1:1 像素居中放进目标框，只裁圆角。
+     * 图比框小 → 四周透明留白；图比框大 → 超出部分被框自然裁掉（不变形）。
+     */
+    private fun placeOriginalRounded(src: Bitmap, targetW: Int, targetH: Int, radiusRatio: Float): Bitmap {
         val width = targetW.coerceAtMost(MAX_SIDE)
         val height = targetH.coerceAtMost(MAX_SIDE)
         if (width <= 0 || height <= 0) return src
-        val scale = minOf(width.toFloat() / src.width, height.toFloat() / src.height)
-        val drawW = (src.width * scale).toInt().coerceIn(1, width)
-        val drawH = (src.height * scale).toInt().coerceIn(1, height)
-        val left = (width - drawW) / 2f
-        val top = (height - drawH) / 2f
         val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val radius = minOf(drawW, drawH) * radiusRatio
-        val path = Path()
-        path.addRoundRect(RectF(left, top, left + drawW, top + drawH), radius, radius, Path.Direction.CW)
-        canvas.clipPath(path)
+        val left = (width - src.width) / 2f
+        val top = (height - src.height) / 2f
+        // 圆角只作用在**可见区域**上：图比框大时也保证看得见的四角是圆的
+        val visibleLeft = left.coerceAtLeast(0f)
+        val visibleTop = top.coerceAtLeast(0f)
+        val visibleRight = (left + src.width).coerceAtMost(width.toFloat())
+        val visibleBottom = (top + src.height).coerceAtMost(height.toFloat())
+        val visibleW = visibleRight - visibleLeft
+        val visibleH = visibleBottom - visibleTop
+        if (visibleW > 0f && visibleH > 0f) {
+            val radius = minOf(visibleW, visibleH) * radiusRatio
+            val path = Path()
+            path.addRoundRect(
+                RectF(visibleLeft, visibleTop, visibleRight, visibleBottom),
+                radius,
+                radius,
+                Path.Direction.CW,
+            )
+            canvas.clipPath(path)
+        }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(src, Rect(0, 0, src.width, src.height), RectF(left, top, left + drawW, top + drawH), paint)
+        canvas.drawBitmap(src, left, top, paint)
         return output
     }
 

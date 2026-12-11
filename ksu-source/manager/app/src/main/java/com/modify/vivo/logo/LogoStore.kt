@@ -11,17 +11,15 @@ import java.io.FileOutputStream
 /**
  * 「关于手机 → 系统版本图片」的本地存储。
  *
- * 所有写入都用 **commit()** 而不是 apply()：这个机型上 App 一退到后台就会被 vivo 冻住，
- * apply() 的异步落盘会被直接吞掉，导致注入端永远读到「未启用」。
+ * 两个开关：
+ *  - [noSpread] 禁止蔓延：图照常裁剪铺满，只是不生成卡片色晕
+ *  - [noCrop]   真的不裁切：原图不裁剪也不缩放，1:1 原尺寸居中放置（只裁圆角），蔓延也一起关掉
+ *
+ * 存的是**原图**（不预先裁剪、不缩放），裁剪 / 原尺寸放置都在显示时做 —— 两个开关随时可切。
+ * 所有写入都用 **commit()**：这个机型上 App 一退到后台就会被 vivo 冻住，apply() 的异步落盘会被吞掉。
  */
 object LogoStore {
-
-    const val AUTHORITY = "com.modify.vivo.logo"
-
-    /** 目标图宽高比：真机 origin_logo_image = 1260×831 */
-    const val TARGET_RATIO = 1260f / 831f
-
-    /** 圆角半径 = 短边 × 这个比例（和注入端 CORNER_RADIUS_RATIO 保持一致） */
+    /** 圆角半径 = 短边 × 这个比例（注入端与预览用同一个数） */
     const val CORNER_RADIUS_RATIO = 0.08f
 
     const val BLUR_MIN = 0
@@ -31,9 +29,10 @@ object LogoStore {
     private const val TAG = "ModifyVIVO-Logo"
     private const val PREFS = "logo"
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_STAMP = "stamp"
     private const val KEY_BLUR = "blur"
-    private const val KEY_USE_ORIGINAL = "use_original"
+    private const val KEY_STAMP = "stamp"
+    private const val KEY_NO_SPREAD = "no_spread"
+    private const val KEY_NO_CROP = "no_crop"
     private const val IMAGE_NAME = "current.png"
 
     private fun prefs(context: Context) =
@@ -43,26 +42,33 @@ object LogoStore {
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
-    fun stamp(context: Context): Long = prefs(context).getLong(KEY_STAMP, 0L)
-
-    /** true = 不裁切，直接按原图比例完整显示（此时蔓延自动关闭） */
-    fun useOriginal(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_USE_ORIGINAL, false)
-
-    fun setUseOriginal(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(KEY_USE_ORIGINAL, value).commit()
-    }
-
     fun blur(context: Context): Int =
         prefs(context).getInt(KEY_BLUR, BLUR_DEFAULT).coerceIn(BLUR_MIN, BLUR_MAX)
 
-    /** 应用：打开注入 + 换 stamp，同步落盘。 */
-    fun apply(context: Context, blurPercent: Int, useOriginal: Boolean): Boolean {
+    fun stamp(context: Context): Long = prefs(context).getLong(KEY_STAMP, 0L)
+
+    fun noSpread(context: Context): Boolean = prefs(context).getBoolean(KEY_NO_SPREAD, false)
+
+    fun noCrop(context: Context): Boolean = prefs(context).getBoolean(KEY_NO_CROP, false)
+
+    /**
+     * 开关切换时立刻落盘（不需要 force-stop，「应用」时才换 stamp 让注入端重画）。
+     */
+    fun setModes(context: Context, noSpread: Boolean, noCrop: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_NO_SPREAD, noSpread)
+            .putBoolean(KEY_NO_CROP, noCrop)
+            .commit()
+    }
+
+    /** 应用：打开注入 + 写入参数 + 换 stamp，同步落盘。 */
+    fun apply(context: Context, blurPercent: Int, noSpread: Boolean, noCrop: Boolean): Boolean {
         val hasImage = hasImage(context)
         val committed = prefs(context).edit()
             .putBoolean(KEY_ENABLED, hasImage)
             .putInt(KEY_BLUR, blurPercent.coerceIn(BLUR_MIN, BLUR_MAX))
-            .putBoolean(KEY_USE_ORIGINAL, useOriginal)
+            .putBoolean(KEY_NO_SPREAD, noSpread)
+            .putBoolean(KEY_NO_CROP, noCrop)
             .putLong(KEY_STAMP, System.currentTimeMillis())
             .commit()
         if (!committed) Log.w(TAG, "写配置失败（commit=false）")
@@ -112,9 +118,9 @@ object LogoStore {
         prefs(context).edit().clear().commit()
     }
 
-    // ---------------------------------------------------------------- 选图 → 裁剪 → 圆角
+    // ---------------------------------------------------------------- 选图
 
-    /** 解码用户选的图（限制最长边，避免小内存机型 OOM）。 */
+    /** 解码用户选的图（限制最长边，避免小内存机型 OOM）。**不做裁剪**，存原图。 */
     fun decode(context: Context, uri: Uri, maxSide: Int = 2048): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -129,21 +135,4 @@ object LogoStore {
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }.onFailure { Log.w(TAG, "解码图片失败 uri=" + uri, it) }.getOrNull()
-
-    /** 居中裁剪到目标比例（自动裁剪，不拉伸）。 */
-    fun cropToTarget(src: Bitmap): Bitmap {
-        val width = src.width
-        val height = src.height
-        if (width <= 0 || height <= 0) return src
-        var cropW = width
-        var cropH = (width / TARGET_RATIO).toInt()
-        if (cropH > height) {
-            cropH = height
-            cropW = (height * TARGET_RATIO).toInt()
-        }
-        if (cropW <= 0 || cropH <= 0) return src
-        val left = (width - cropW) / 2
-        val top = (height - cropH) / 2
-        return runCatching { Bitmap.createBitmap(src, left, top, cropW, cropH) }.getOrDefault(src)
-    }
 }

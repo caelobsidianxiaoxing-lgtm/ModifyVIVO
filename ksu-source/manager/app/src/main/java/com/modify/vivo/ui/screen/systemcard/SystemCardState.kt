@@ -17,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.modify.vivo.hook.PingProvider
 import com.modify.vivo.logo.GlowRenderer
 import com.modify.vivo.logo.LogoStore
 import com.modify.vivo.util.RootShell
@@ -29,9 +28,9 @@ import kotlinx.coroutines.withContext
 /**
  * 「模块 → 系统卡片修改」二级页的状态与动作。
  *
- * 两种模式：
- *  - 裁切模式（默认）：居中裁剪成 1260:831 → 铺满 → 圆角 → 蔓延取这张图的边缘色
- *  - 不裁切模式：整张图等比放进 1260:831（小图放大）→ 圆角 → **蔓延自动关闭**
+ * 两个开关，都会让「蔓延」整张卡消失：
+ *  - [noSpread] 禁止蔓延：图照常裁剪铺满，只是不画色晕
+ *  - [noCrop]   真的不裁切：整张原图等比显示（可留白），蔓延一起关掉
  */
 @Stable
 class SystemCardState(
@@ -42,7 +41,9 @@ class SystemCardState(
         private set
     var blurPercent by mutableIntStateOf(LogoStore.BLUR_DEFAULT)
         private set
-    var useOriginal by mutableStateOf(false)
+    var noSpread by mutableStateOf(false)
+        private set
+    var noCrop by mutableStateOf(false)
         private set
     var preview by mutableStateOf<Bitmap?>(null)
         private set
@@ -51,14 +52,11 @@ class SystemCardState(
     var busy by mutableStateOf(false)
         private set
 
-    /** 最近一次收到「设置」注入回执的时间戳，0 表示从没收到过 */
-    var lastPingAt by mutableStateOf(0L)
-        private set
+    /** 两个开关任一开启都不画蔓延 */
+    val spreadEnabled: Boolean get() = !noSpread && !noCrop
 
     private var source: Bitmap? = null
-    private var renderedBlur = -1
-    private var renderedSource: Bitmap? = null
-    private var renderedMode = false
+    private var renderedKey: String = ""
 
     init {
         reload()
@@ -67,29 +65,11 @@ class SystemCardState(
     fun reload() {
         hasImage = LogoStore.hasImage(context)
         blurPercent = LogoStore.blur(context)
-        useOriginal = LogoStore.useOriginal(context)
+        noSpread = LogoStore.noSpread(context)
+        noCrop = LogoStore.noCrop(context)
         source = LogoStore.loadImage(context)
-        renderedBlur = -1
-        renderedSource = null
+        renderedKey = ""
         refreshPreview()
-        refreshInjection()
-    }
-
-    fun refreshInjection() {
-        val prefs = context.getSharedPreferences(PingProvider.PREFS, Context.MODE_PRIVATE)
-        lastPingAt = prefs.getLong(TARGET_PACKAGE, 0L)
-    }
-
-    fun injectionText(): String {
-        val at = lastPingAt
-        if (at <= 0L) return "还没收到「设置」的注入回执"
-        val minutes = ((System.currentTimeMillis() - at) / 60000L).coerceAtLeast(0L)
-        return when {
-            minutes < 1L -> "刚刚注入过「设置」"
-            minutes < 60L -> minutes.toString() + " 分钟前注入过「设置」"
-            minutes < 60L * 24L -> (minutes / 60L).toString() + " 小时前注入过「设置」"
-            else -> (minutes / (60L * 24L)).toString() + " 天前注入过「设置」"
-        }
     }
 
     fun setBlur(value: Int) {
@@ -99,19 +79,20 @@ class SystemCardState(
         refreshPreview()
     }
 
-    /**
-     * 切模式：立刻存盘 + 重画预览（蔓延在「不裁切」下自动不生成）。
-     *
-     * 命名不能叫 setUseOriginal：上面的 `var useOriginal` 生成的 setter 已经占了
-     * `setUseOriginal(Z)V` 这个 JVM 签名，重名会报 CONFLICTING_JVM_DECLARATIONS。
-     */
-    fun applyUseOriginal(value: Boolean) {
-        if (value == useOriginal) return
-        useOriginal = value
-        LogoStore.setUseOriginal(context, value)
-        renderedSource = null
+    fun applyNoSpread(value: Boolean) {
+        if (value == noSpread) return
+        noSpread = value
+        LogoStore.setModes(context, value, noCrop)
+        status = if (value) "已禁止蔓延" else "已恢复蔓延"
         refreshPreview()
-        status = if (value) "已切到「不启用裁切」，蔓延自动关闭" else "已切到裁切模式"
+    }
+
+    fun applyNoCrop(value: Boolean) {
+        if (value == noCrop) return
+        noCrop = value
+        LogoStore.setModes(context, noSpread, value)
+        status = if (value) "已改为「真的不裁切」：原图不裁不缩，按原尺寸居中" else "已恢复裁切铺满"
+        refreshPreview()
     }
 
     fun pick(uri: Uri?) {
@@ -121,12 +102,11 @@ class SystemCardState(
         // 同步做：vivo 会在退后台瞬间冻住进程，异步写盘会被吞掉（实测）
         val outcome = runCatching {
             val raw = LogoStore.decode(context, uri) ?: return@runCatching "解码失败（相册权限或格式问题）"
-            val cropped = LogoStore.cropToTarget(raw)
-            if (!LogoStore.saveImage(context, cropped)) return@runCatching "保存失败（磁盘写入被中断）"
+            if (!LogoStore.saveImage(context, raw)) return@runCatching "保存失败（磁盘写入被中断）"
             null
         }.getOrElse { "选择失败：" + it.message }
         busy = false
-        status = outcome ?: "已选择图片"
+        status = outcome ?: "已选择图片（存的是原图，可随时切裁切/不裁切）"
         reload()
     }
 
@@ -154,7 +134,9 @@ class SystemCardState(
     fun apply() {
         busy = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { LogoStore.apply(context, blurPercent, useOriginal) }
+            val ok = withContext(Dispatchers.IO) {
+                LogoStore.apply(context, blurPercent, noSpread, noCrop)
+            }
             if (!ok) {
                 busy = false
                 status = "还没有选图片"
@@ -178,15 +160,13 @@ class SystemCardState(
         val src = source
         if (src == null) {
             preview = null
-            renderedBlur = -1
-            renderedSource = null
+            renderedKey = ""
             return
         }
-        if (renderedSource === src && renderedBlur == blurPercent && renderedMode == useOriginal) return
-        preview = runCatching { compose(src, blurPercent, useOriginal) }.getOrNull()
-        renderedBlur = blurPercent
-        renderedSource = src
-        renderedMode = useOriginal
+        val key = blurPercent.toString() + "|" + noSpread + "|" + noCrop + "|" + src.hashCode()
+        if (key == renderedKey) return
+        preview = runCatching { compose(src, blurPercent, noSpread, noCrop) }.getOrNull()
+        renderedKey = key
     }
 
     private companion object {
@@ -201,15 +181,16 @@ class SystemCardState(
         const val WIDTH_RATIO = 1260f / 1440f
         const val HEIGHT_RATIO = 831f / 1004f
 
-        fun compose(src: Bitmap, blurPercent: Int, useOriginal: Boolean): Bitmap {
+        fun compose(src: Bitmap, blurPercent: Int, noSpread: Boolean, noCrop: Boolean): Bitmap {
             val output = Bitmap.createBitmap(PREVIEW_W, PREVIEW_H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
             val left = LEFT_RATIO * PREVIEW_W
             val width = WIDTH_RATIO * PREVIEW_W
             val height = HEIGHT_RATIO * PREVIEW_H
             val frame = RectF(left, 0f, left + width, height)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
-            if (!useOriginal) {
+            if (!noSpread && !noCrop) {
                 val glow = GlowRenderer.render(
                     src = src,
                     outWidth = PREVIEW_W,
@@ -225,36 +206,49 @@ class SystemCardState(
                 }
             }
 
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            if (useOriginal) {
-                // 等价缩放整张图放进框里（小图放大），居中，圆角
-                val scale = minOf(frame.width() / src.width, frame.height() / src.height)
-                val drawW = src.width * scale
-                val drawH = src.height * scale
+            if (noCrop) {
+                // 真的不裁切：不裁剪、不缩放，按原图 1:1 像素居中（预览按比例缩放同一个倍数），只裁圆角
+                val k = frame.width() / 1260f
+                val drawW = src.width * k
+                val drawH = src.height * k
                 val drawLeft = frame.left + (frame.width() - drawW) / 2f
                 val drawTop = frame.top + (frame.height() - drawH) / 2f
-                val radius = minOf(drawW, drawH) * LogoStore.CORNER_RADIUS_RATIO
-                val path = Path()
-                path.addRoundRect(RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH), radius, radius, Path.Direction.CW)
-                canvas.save()
-                canvas.clipPath(path)
-                canvas.drawBitmap(
-                    src,
-                    Rect(0, 0, src.width, src.height),
-                    RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH),
-                    paint,
-                )
-                canvas.restore()
+                val visLeft = drawLeft.coerceAtLeast(frame.left)
+                val visTop = drawTop.coerceAtLeast(frame.top)
+                val visRight = (drawLeft + drawW).coerceAtMost(frame.right)
+                val visBottom = (drawTop + drawH).coerceAtMost(frame.bottom)
+                if (visRight > visLeft && visBottom > visTop) {
+                    val radius = minOf(visRight - visLeft, visBottom - visTop) * LogoStore.CORNER_RADIUS_RATIO
+                    canvas.save()
+                    canvas.clipPath(roundedPath(visLeft, visTop, visRight - visLeft, visBottom - visTop, radius))
+                    canvas.drawBitmap(
+                        src,
+                        Rect(0, 0, src.width, src.height),
+                        RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH),
+                        paint,
+                    )
+                    canvas.restore()
+                }
             } else {
+                // 裁切模式：居中裁剪铺满 + 圆角
                 val radius = minOf(frame.width(), frame.height()) * LogoStore.CORNER_RADIUS_RATIO
-                val path = Path()
-                path.addRoundRect(frame, radius, radius, Path.Direction.CW)
                 canvas.save()
-                canvas.clipPath(path)
+                canvas.clipPath(roundedPath(frame.left, frame.top, frame.width(), frame.height(), radius))
                 canvas.drawBitmap(src, centerCropRect(src, frame.width(), frame.height()), frame, paint)
                 canvas.restore()
             }
             return output
+        }
+
+        fun roundedPath(left: Float, top: Float, width: Float, height: Float, radius: Float): Path {
+            val path = Path()
+            path.addRoundRect(
+                RectF(left, top, left + width, top + height),
+                radius,
+                radius,
+                Path.Direction.CW,
+            )
+            return path
         }
 
         fun centerCropRect(src: Bitmap, targetW: Float, targetH: Float): Rect {

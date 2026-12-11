@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
@@ -57,8 +58,8 @@ import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -119,8 +120,8 @@ fun SystemCardMiuix(state: SystemCardState) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         PreviewCardMiuix(state)
-                        ModeCardMiuix(state)
-                        if (!state.useOriginal) {
+                        SwitchCardMiuix(state)
+                        if (state.spreadEnabled) {
                             BlurCardMiuix(state)
                         }
                         ActionCardMiuix(state, openPicker)
@@ -187,30 +188,42 @@ private fun PreviewCardMiuix(state: SystemCardState) {
                     color = colorScheme.onBackground.copy(alpha = 0.6f),
                 )
                 Text(
-                    text = if (state.hasImage) "已选择" else "未选择",
+                    text = if (state.hasImage) "已选择（存原图）" else "未选择",
                     fontSize = 12.sp,
                     color = colorScheme.primary,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "注入状态：" + state.injectionText(),
-                fontSize = 12.sp,
-                color = if (state.lastPingAt > 0L) colorScheme.primary else Color(0xFFB26A00),
-            )
         }
     }
 }
 
 @Composable
-private fun ModeCardMiuix(state: SystemCardState) {
+private fun SwitchCardMiuix(state: SystemCardState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         SwitchPreference(
-            title = "不启用裁切，直接使用原图",
-            summary = if (state.useOriginal) {
-                "整张图等比放进卡片，蔓延自动关闭"
+            title = "禁止蔓延",
+            summary = if (state.noSpread) {
+                "已禁止：只换图片，不画卡片色晕"
             } else {
-                "开启后不裁剪：小图会被放大，四周可能留白";
+                "图片照常裁剪铺满，只是不生成卡片色晕（底色回到系统原生）"
+            },
+            startAction = {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 6.dp),
+                    tint = colorScheme.onBackground,
+                )
+            },
+            checked = state.noSpread,
+            onCheckedChange = state::applyNoSpread,
+        )
+        SwitchPreference(
+            title = "真的不裁切",
+            summary = if (state.noCrop) {
+                "不裁剪、不缩放，原图按 1:1 原尺寸居中放置，蔓延已关闭"
+            } else {
+                "直接把原图放上去（不裁不缩），只加圆角；开启后蔓延也关闭"
             },
             startAction = {
                 Icon(
@@ -220,8 +233,8 @@ private fun ModeCardMiuix(state: SystemCardState) {
                     tint = colorScheme.onBackground,
                 )
             },
-            checked = state.useOriginal,
-            onCheckedChange = state::applyUseOriginal,
+            checked = state.noCrop,
+            onCheckedChange = state::applyNoCrop,
         )
     }
 }

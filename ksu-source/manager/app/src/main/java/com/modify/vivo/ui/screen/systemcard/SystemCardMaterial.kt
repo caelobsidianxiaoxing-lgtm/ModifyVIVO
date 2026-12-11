@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
@@ -35,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +83,8 @@ fun SystemCardMaterial(state: SystemCardState) {
             Spacer(Modifier.height(4.dp))
 
             PreviewCardMaterial(state)
-            ModeCardMaterial(state)
-            if (!state.useOriginal) {
+            SwitchCardMaterial(state)
+            if (state.spreadEnabled) {
                 BlurCardMaterial(state)
             }
             ActionCardMaterial(state, openPicker)
@@ -148,39 +148,41 @@ private fun PreviewCardMaterial(state: SystemCardState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = if (state.hasImage) "已选择" else "未选择",
+                    text = if (state.hasImage) "已选择（存原图）" else "未选择",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "注入状态：" + state.injectionText(),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state.lastPingAt > 0L) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    Color(0xFFB26A00)
-                },
-            )
         }
     }
 }
 
 @Composable
-private fun ModeCardMaterial(state: SystemCardState) {
+private fun SwitchCardMaterial(state: SystemCardState) {
     SegmentedColumn(
         content = listOf({
             SegmentedSwitchItem(
-                icon = Icons.Rounded.CropFree,
-                title = "不启用裁切，直接使用原图",
-                summary = if (state.useOriginal) {
-                    "整张图等比放进卡片，蔓延自动关闭"
+                icon = Icons.Rounded.Block,
+                title = "禁止蔓延",
+                summary = if (state.noSpread) {
+                    "已禁止：只换图片，不画卡片色晕"
                 } else {
-                    "开启后不裁剪：小图会被放大，四周可能留白"
+                    "图片照常裁剪铺满，只是不生成卡片色晕（底色回到系统原生）"
                 },
-                checked = state.useOriginal,
-                onCheckedChange = state::applyUseOriginal,
+                checked = state.noSpread,
+                onCheckedChange = state::applyNoSpread,
+            )
+        }, {
+            SegmentedSwitchItem(
+                icon = Icons.Rounded.CropFree,
+                title = "真的不裁切",
+                summary = if (state.noCrop) {
+                    "不裁剪、不缩放，原图按 1:1 原尺寸居中放置，蔓延已关闭"
+                } else {
+                    "直接把原图放上去（不裁不缩），只加圆角；开启后蔓延也关闭"
+                },
+                checked = state.noCrop,
+                onCheckedChange = state::applyNoCrop,
             )
         }),
     )
