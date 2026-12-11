@@ -28,9 +28,8 @@ import kotlinx.coroutines.withContext
 /**
  * 「模块 → 系统卡片修改」二级页的状态与动作。
  *
- * 两个开关，都会让「蔓延」整张卡消失：
- *  - [noSpread] 禁止蔓延：图照常裁剪铺满，只是不画色晕
- *  - [noCrop]   真的不裁切：整张原图等比显示（可留白），蔓延一起关掉
+ * 图片：居中裁剪铺满 1260×831 + 圆角；
+ * 蔓延：取这张图的边缘色往卡片四周晕开（顶部不蔓延），[noSpread] 开启时不画。
  */
 @Stable
 class SystemCardState(
@@ -43,8 +42,6 @@ class SystemCardState(
         private set
     var noSpread by mutableStateOf(false)
         private set
-    var noCrop by mutableStateOf(false)
-        private set
     var preview by mutableStateOf<Bitmap?>(null)
         private set
     var status by mutableStateOf<String?>(null)
@@ -52,8 +49,8 @@ class SystemCardState(
     var busy by mutableStateOf(false)
         private set
 
-    /** 两个开关任一开启都不画蔓延 */
-    val spreadEnabled: Boolean get() = !noSpread && !noCrop
+    /** 禁止蔓延时不画色晕 */
+    val spreadEnabled: Boolean get() = !noSpread
 
     private var source: Bitmap? = null
     private var renderedKey: String = ""
@@ -66,7 +63,6 @@ class SystemCardState(
         hasImage = LogoStore.hasImage(context)
         blurPercent = LogoStore.blur(context)
         noSpread = LogoStore.noSpread(context)
-        noCrop = LogoStore.noCrop(context)
         source = LogoStore.loadImage(context)
         renderedKey = ""
         refreshPreview()
@@ -82,16 +78,8 @@ class SystemCardState(
     fun applyNoSpread(value: Boolean) {
         if (value == noSpread) return
         noSpread = value
-        LogoStore.setModes(context, value, noCrop)
+        LogoStore.setNoSpread(context, value)
         status = if (value) "已禁止蔓延" else "已恢复蔓延"
-        refreshPreview()
-    }
-
-    fun applyNoCrop(value: Boolean) {
-        if (value == noCrop) return
-        noCrop = value
-        LogoStore.setModes(context, noSpread, value)
-        status = if (value) "已改为「真的不裁切」：原图不裁不缩，按原尺寸居中" else "已恢复裁切铺满"
         refreshPreview()
     }
 
@@ -106,7 +94,7 @@ class SystemCardState(
             null
         }.getOrElse { "选择失败：" + it.message }
         busy = false
-        status = outcome ?: "已选择图片（存的是原图，可随时切裁切/不裁切）"
+        status = outcome ?: "已选择图片"
         reload()
     }
 
@@ -134,9 +122,7 @@ class SystemCardState(
     fun apply() {
         busy = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                LogoStore.apply(context, blurPercent, noSpread, noCrop)
-            }
+            val ok = withContext(Dispatchers.IO) { LogoStore.apply(context, blurPercent, noSpread) }
             if (!ok) {
                 busy = false
                 status = "还没有选图片"
@@ -163,9 +149,9 @@ class SystemCardState(
             renderedKey = ""
             return
         }
-        val key = blurPercent.toString() + "|" + noSpread + "|" + noCrop + "|" + src.hashCode()
+        val key = blurPercent.toString() + "|" + noSpread + "|" + src.hashCode()
         if (key == renderedKey) return
-        preview = runCatching { compose(src, blurPercent, noSpread, noCrop) }.getOrNull()
+        preview = runCatching { compose(src, blurPercent, noSpread) }.getOrNull()
         renderedKey = key
     }
 
@@ -181,7 +167,7 @@ class SystemCardState(
         const val WIDTH_RATIO = 1260f / 1440f
         const val HEIGHT_RATIO = 831f / 1004f
 
-        fun compose(src: Bitmap, blurPercent: Int, noSpread: Boolean, noCrop: Boolean): Bitmap {
+        fun compose(src: Bitmap, blurPercent: Int, noSpread: Boolean): Bitmap {
             val output = Bitmap.createBitmap(PREVIEW_W, PREVIEW_H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
             val left = LEFT_RATIO * PREVIEW_W
@@ -190,7 +176,7 @@ class SystemCardState(
             val frame = RectF(left, 0f, left + width, height)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
-            if (!noSpread && !noCrop) {
+            if (!noSpread) {
                 val glow = GlowRenderer.render(
                     src = src,
                     outWidth = PREVIEW_W,
@@ -206,37 +192,12 @@ class SystemCardState(
                 }
             }
 
-            if (noCrop) {
-                // 真的不裁切：不裁剪、不缩放，按原图 1:1 像素居中（预览按比例缩放同一个倍数），只裁圆角
-                val k = frame.width() / 1260f
-                val drawW = src.width * k
-                val drawH = src.height * k
-                val drawLeft = frame.left + (frame.width() - drawW) / 2f
-                val drawTop = frame.top + (frame.height() - drawH) / 2f
-                val visLeft = drawLeft.coerceAtLeast(frame.left)
-                val visTop = drawTop.coerceAtLeast(frame.top)
-                val visRight = (drawLeft + drawW).coerceAtMost(frame.right)
-                val visBottom = (drawTop + drawH).coerceAtMost(frame.bottom)
-                if (visRight > visLeft && visBottom > visTop) {
-                    val radius = minOf(visRight - visLeft, visBottom - visTop) * LogoStore.CORNER_RADIUS_RATIO
-                    canvas.save()
-                    canvas.clipPath(roundedPath(visLeft, visTop, visRight - visLeft, visBottom - visTop, radius))
-                    canvas.drawBitmap(
-                        src,
-                        Rect(0, 0, src.width, src.height),
-                        RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH),
-                        paint,
-                    )
-                    canvas.restore()
-                }
-            } else {
-                // 裁切模式：居中裁剪铺满 + 圆角
-                val radius = minOf(frame.width(), frame.height()) * LogoStore.CORNER_RADIUS_RATIO
-                canvas.save()
-                canvas.clipPath(roundedPath(frame.left, frame.top, frame.width(), frame.height(), radius))
-                canvas.drawBitmap(src, centerCropRect(src, frame.width(), frame.height()), frame, paint)
-                canvas.restore()
-            }
+            // 图片：居中裁剪铺满 + 圆角
+            val radius = minOf(frame.width(), frame.height()) * LogoStore.CORNER_RADIUS_RATIO
+            canvas.save()
+            canvas.clipPath(roundedPath(frame.left, frame.top, frame.width(), frame.height(), radius))
+            canvas.drawBitmap(src, centerCropRect(src, frame.width(), frame.height()), frame, paint)
+            canvas.restore()
             return output
         }
 

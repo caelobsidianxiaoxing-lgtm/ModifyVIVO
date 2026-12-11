@@ -20,7 +20,7 @@ internal object LogoSource {
 
     private val IMAGE_URI: Uri = Uri.parse("content://" + AUTHORITY + "/image")
     private val CONFIG_URI: Uri = Uri.parse("content://" + AUTHORITY + "/config")
-    private val COLUMNS = arrayOf("enabled", "blur", "stamp", "no_spread", "no_crop")
+    private val COLUMNS = arrayOf("enabled", "blur", "stamp", "no_spread")
 
     /** 兜底图（可选）：assets/settings_logo/logo.png */
     private const val FALLBACK_ASSET = "settings_logo/logo.png"
@@ -30,10 +30,9 @@ internal object LogoSource {
         val blurPercent: Int,
         val stamp: Long,
         val noSpread: Boolean,
-        val noCrop: Boolean,
     ) {
-        /** 两开关任一开启都不画蔓延 */
-        val spreadEnabled: Boolean get() = !noSpread && !noCrop
+        /** 禁止蔓延时不画蔓延 */
+        val spreadEnabled: Boolean get() = !noSpread
     }
 
     private var cached: Bitmap? = null
@@ -49,7 +48,6 @@ internal object LogoSource {
                     blurPercent = cursor.getInt(1),
                     stamp = cursor.getLong(2),
                     noSpread = cursor.getInt(3) == 1,
-                    noCrop = cursor.getInt(4) == 1,
                 )
             }
         }

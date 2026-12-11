@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -148,7 +147,7 @@ private fun PreviewCardMaterial(state: SystemCardState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = if (state.hasImage) "已选择（存原图）" else "未选择",
+                    text = if (state.hasImage) "已选择" else "未选择",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -171,18 +170,6 @@ private fun SwitchCardMaterial(state: SystemCardState) {
                 },
                 checked = state.noSpread,
                 onCheckedChange = state::applyNoSpread,
-            )
-        }, {
-            SegmentedSwitchItem(
-                icon = Icons.Rounded.CropFree,
-                title = "真的不裁切",
-                summary = if (state.noCrop) {
-                    "不裁剪、不缩放，原图按 1:1 原尺寸居中放置，蔓延已关闭"
-                } else {
-                    "直接把原图放上去（不裁不缩），只加圆角；开启后蔓延也关闭"
-                },
-                checked = state.noCrop,
-                onCheckedChange = state::applyNoCrop,
             )
         }),
     )

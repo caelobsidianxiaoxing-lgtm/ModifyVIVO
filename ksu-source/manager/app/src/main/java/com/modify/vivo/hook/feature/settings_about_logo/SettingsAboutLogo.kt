@@ -139,11 +139,7 @@ class SettingsAboutLogo : HookFeature {
         // ---- 1) 图片：按控件尺寸裁好 + 圆角 ----
         if (imageStamp[logo] != config.stamp || appliedDrawable[logo] == null) {
             remember(logo)
-            val target = if (config.noCrop) {
-                placeOriginalRounded(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
-            } else {
-                fitAndRound(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
-            }
+            val target = fitAndRound(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
             val drawable = BitmapDrawable(activity.resources, target).apply { gravity = Gravity.FILL }
             logo.setImageDrawable(drawable)
             appliedDrawable[logo] = drawable
@@ -220,39 +216,9 @@ class SettingsAboutLogo : HookFeature {
     }
 
     /**
-     * 真的不裁切：**不裁剪、不缩放**，原图按 1:1 像素居中放进目标框，只裁圆角。
-     * 图比框小 → 四周透明留白；图比框大 → 超出部分被框自然裁掉（不变形）。
+     *   小图放大、大图缩小（等比），居中，四周透明留白，四角圆角。
+     * 只有这样才能做到「整张图都看得见」：同一个框里，完整显示和不缩放不可能同时成立。
      */
-    private fun placeOriginalRounded(src: Bitmap, targetW: Int, targetH: Int, radiusRatio: Float): Bitmap {
-        val width = targetW.coerceAtMost(MAX_SIDE)
-        val height = targetH.coerceAtMost(MAX_SIDE)
-        if (width <= 0 || height <= 0) return src
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val left = (width - src.width) / 2f
-        val top = (height - src.height) / 2f
-        // 圆角只作用在**可见区域**上：图比框大时也保证看得见的四角是圆的
-        val visibleLeft = left.coerceAtLeast(0f)
-        val visibleTop = top.coerceAtLeast(0f)
-        val visibleRight = (left + src.width).coerceAtMost(width.toFloat())
-        val visibleBottom = (top + src.height).coerceAtMost(height.toFloat())
-        val visibleW = visibleRight - visibleLeft
-        val visibleH = visibleBottom - visibleTop
-        if (visibleW > 0f && visibleH > 0f) {
-            val radius = minOf(visibleW, visibleH) * radiusRatio
-            val path = Path()
-            path.addRoundRect(
-                RectF(visibleLeft, visibleTop, visibleRight, visibleBottom),
-                radius,
-                radius,
-                Path.Direction.CW,
-            )
-            canvas.clipPath(path)
-        }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(src, left, top, paint)
-        return output
-    }
 
     private fun centerCropRect(src: Bitmap, targetW: Int, targetH: Int): Rect {
         val sw = src.width

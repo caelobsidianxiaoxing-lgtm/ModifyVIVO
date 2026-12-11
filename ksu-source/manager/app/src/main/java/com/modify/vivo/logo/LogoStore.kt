@@ -11,14 +11,13 @@ import java.io.FileOutputStream
 /**
  * 「关于手机 → 系统版本图片」的本地存储。
  *
- * 两个开关：
- *  - [noSpread] 禁止蔓延：图照常裁剪铺满，只是不生成卡片色晕
- *  - [noCrop]   真的不裁切：原图不裁剪也不缩放，1:1 原尺寸居中放置（只裁圆角），蔓延也一起关掉
+ * [noSpread] = true 时只换图片、不画卡片色晕（底色回到系统原生）。
  *
- * 存的是**原图**（不预先裁剪、不缩放），裁剪 / 原尺寸放置都在显示时做 —— 两个开关随时可切。
+ * 存的是**原图**（不预先裁剪），裁剪/缩放都在显示时做。
  * 所有写入都用 **commit()**：这个机型上 App 一退到后台就会被 vivo 冻住，apply() 的异步落盘会被吞掉。
  */
 object LogoStore {
+
     /** 圆角半径 = 短边 × 这个比例（注入端与预览用同一个数） */
     const val CORNER_RADIUS_RATIO = 0.08f
 
@@ -32,7 +31,6 @@ object LogoStore {
     private const val KEY_BLUR = "blur"
     private const val KEY_STAMP = "stamp"
     private const val KEY_NO_SPREAD = "no_spread"
-    private const val KEY_NO_CROP = "no_crop"
     private const val IMAGE_NAME = "current.png"
 
     private fun prefs(context: Context) =
@@ -49,26 +47,18 @@ object LogoStore {
 
     fun noSpread(context: Context): Boolean = prefs(context).getBoolean(KEY_NO_SPREAD, false)
 
-    fun noCrop(context: Context): Boolean = prefs(context).getBoolean(KEY_NO_CROP, false)
-
-    /**
-     * 开关切换时立刻落盘（不需要 force-stop，「应用」时才换 stamp 让注入端重画）。
-     */
-    fun setModes(context: Context, noSpread: Boolean, noCrop: Boolean) {
-        prefs(context).edit()
-            .putBoolean(KEY_NO_SPREAD, noSpread)
-            .putBoolean(KEY_NO_CROP, noCrop)
-            .commit()
+    /** 切开关立刻落盘（点「应用」时才换 stamp 让注入端重画）。 */
+    fun setNoSpread(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NO_SPREAD, value).commit()
     }
 
     /** 应用：打开注入 + 写入参数 + 换 stamp，同步落盘。 */
-    fun apply(context: Context, blurPercent: Int, noSpread: Boolean, noCrop: Boolean): Boolean {
+    fun apply(context: Context, blurPercent: Int, noSpread: Boolean): Boolean {
         val hasImage = hasImage(context)
         val committed = prefs(context).edit()
             .putBoolean(KEY_ENABLED, hasImage)
             .putInt(KEY_BLUR, blurPercent.coerceIn(BLUR_MIN, BLUR_MAX))
             .putBoolean(KEY_NO_SPREAD, noSpread)
-            .putBoolean(KEY_NO_CROP, noCrop)
             .putLong(KEY_STAMP, System.currentTimeMillis())
             .commit()
         if (!committed) Log.w(TAG, "写配置失败（commit=false）")

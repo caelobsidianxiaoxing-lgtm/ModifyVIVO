@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -217,24 +216,6 @@ private fun SwitchCardMiuix(state: SystemCardState) {
             },
             checked = state.noSpread,
             onCheckedChange = state::applyNoSpread,
-        )
-        SwitchPreference(
-            title = "真的不裁切",
-            summary = if (state.noCrop) {
-                "不裁剪、不缩放，原图按 1:1 原尺寸居中放置，蔓延已关闭"
-            } else {
-                "直接把原图放上去（不裁不缩），只加圆角；开启后蔓延也关闭"
-            },
-            startAction = {
-                Icon(
-                    imageVector = Icons.Rounded.CropFree,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = 6.dp),
-                    tint = colorScheme.onBackground,
-                )
-            },
-            checked = state.noCrop,
-            onCheckedChange = state::applyNoCrop,
         )
     }
 }
