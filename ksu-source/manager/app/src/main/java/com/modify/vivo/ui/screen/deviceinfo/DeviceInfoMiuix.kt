@@ -164,13 +164,13 @@ private fun IntroCardMiuix(state: DeviceInfoState) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "这里改的是「关于手机」页上的文字、底部图标和问号气泡；每一项留空都等于保持系统原文，只改你填了的那几项。",
+                text = "改「关于手机」页的文字、底部图标和问号气泡；留空＝保持系统原文。",
                 fontSize = 12.sp,
                 color = colorScheme.onBackground.copy(alpha = 0.6f),
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (state.applied) "当前状态：已应用（改完记得再点一次应用）" else "当前状态：未应用",
+                text = if (state.applied) "已应用（改完再点一次应用）" else "未应用",
                 fontSize = 12.sp,
                 color = colorScheme.primary,
             )
@@ -182,8 +182,8 @@ private fun IntroCardMiuix(state: DeviceInfoState) {
 private fun ModelCardMiuix(state: DeviceInfoState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         SwitchPreference(
-            title = "隐藏型号前的品牌大标",
-            summary = "只把 iQOO / vivo 那张大标隐藏，型号文字照常显示",
+            title = "隐藏品牌大标",
+            summary = "只去掉 iQOO / vivo 大字，型号文字保留",
             startAction = {
                 Icon(
                     imageVector = Icons.Rounded.VisibilityOff,
@@ -255,27 +255,27 @@ private fun TipsCardMiuix(state: DeviceInfoState) {
             }
             if (state.tipNoteOpen) {
                 Text(
-                    text = "仅高版本设备才有此功能：只有这类系统的「关于手机」页里，存储压缩、运行内存右侧才有可点的问号气泡；低版本点不出来，这里填了也不会有变化。",
+                    text = "只有高版本系统的「关于手机」页才有问号气泡；低版本点不出来，填了也没用。",
                     fontSize = 12.sp,
                     color = colorScheme.onBackground.copy(alpha = 0.6f),
                 )
                 Spacer(Modifier.height(8.dp))
             }
             Text(
-                text = "只改气泡里的那段正文，气泡形状和关闭按钮保持系统原样。",
+                text = "只改正文，气泡样式不变。",
                 fontSize = 12.sp,
                 color = colorScheme.onBackground.copy(alpha = 0.6f),
             )
             Spacer(Modifier.height(10.dp))
             FieldMiuix(
-                label = "存储压缩（点问号弹出的正文）",
+                label = "存储压缩 · 气泡正文",
                 value = state.config.tipStorage,
                 maxLines = 4,
                 onValueChange = state::applyTipStorage,
             )
             Spacer(Modifier.height(10.dp))
             FieldMiuix(
-                label = "运行内存（点问号弹出的正文）",
+                label = "运行内存 · 气泡正文",
                 value = state.config.tipRam,
                 maxLines = 4,
                 onValueChange = state::applyTipRam,
@@ -296,17 +296,16 @@ private fun AndroidCardMiuix(state: DeviceInfoState, onPick: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "就是「关于手机」最下面那行：「小图标 + Android 字标 + 版本号」。图片只换最左边那个小图标，" +
-                    "文字默认只替换版本号；打开下面的开关后字标图会隐藏，整行由你填的文字决定。",
+                text = "最下面那行：小图标 + Android 字标 + 版本号。图片只换小图标，文字默认只换版本号。",
                 fontSize = 12.sp,
                 color = colorScheme.onBackground.copy(alpha = 0.6f),
             )
             Spacer(Modifier.height(10.dp))
             FieldMiuix(
                 label = if (state.config.replaceWordmark) {
-                    "整行文字（字标已隐藏，例如 Android 18）"
+                    "整行文字（如 Android 18）"
                 } else {
-                    "版本号（保留字标，只换这里的 17）"
+                    "版本号（如 17）"
                 },
                 value = state.config.androidText,
                 onValueChange = state::applyAndroidText,
@@ -353,7 +352,7 @@ private fun AndroidSwitchCardMiuix(state: DeviceInfoState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         SwitchPreference(
             title = "用文字替换 Android 字标",
-            summary = "关＝保留 Android 字标图，只替换后面的版本号；开＝字标图隐藏，整行直接用你填的文字（例如 Android 18）",
+            summary = "开＝隐藏字标，整行用你的文字；关＝只换版本号",
             startAction = {
                 Icon(
                     imageVector = Icons.Rounded.Wallpaper,
@@ -367,7 +366,7 @@ private fun AndroidSwitchCardMiuix(state: DeviceInfoState) {
         )
         SwitchPreference(
             title = "图标铺满裁剪",
-            summary = "开＝等比放大铺满后居中裁剪；关＝完整显示、四周留透明",
+            summary = "开＝铺满裁剪；关＝完整显示（竖图会变窄）",
             startAction = {
                 Icon(
                     imageVector = Icons.Rounded.Crop,
@@ -411,7 +410,7 @@ private fun ModelEditorMiuix(state: DeviceInfoState) {
     OverlayDialog(
         show = true,
         title = "型号文字",
-        summary = "留空＝保留系统原文（例如 15）",
+        summary = "留空＝保持系统原文",
         onDismissRequest = { state.closeModelEditor() },
         content = {
             TextField(

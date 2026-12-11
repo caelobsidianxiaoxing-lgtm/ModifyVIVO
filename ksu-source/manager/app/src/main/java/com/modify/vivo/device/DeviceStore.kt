@@ -162,10 +162,13 @@ object DeviceStore {
         val rows = JSONObject()
         config.rows.forEach { (key, text) ->
             if (text.summary.isBlank() && text.title.isBlank()) return@forEach
+            // 没有「下方小字」的行（如用户顾问计划）不写 summary，免得脏数据留着
+            val hasSummary = (INFO_ROWS + ENTRY_ROWS).firstOrNull { it.key == key }
+                ?.fields?.any { it.isSummary } ?: true
             rows.put(
                 key,
                 JSONObject()
-                    .put("summary", text.summary)
+                    .put("summary", if (hasSummary) text.summary else "")
                     .put("title", text.title),
             )
         }

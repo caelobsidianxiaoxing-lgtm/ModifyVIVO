@@ -49,7 +49,7 @@ class DeviceInfoState(
 
     /** 型号按钮上显示的当前值（留空＝保留系统原文） */
     val modelSummary: String
-        get() = config.modelText.ifBlank { "系统原文（例如 15）" }
+        get() = config.modelText.ifBlank { "系统原文，例如 15" }
 
     // ------------------------------------------------------------ 交互
 

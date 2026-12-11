@@ -66,6 +66,8 @@ class SettingsAboutDevice : HookFeature {
 
     private val originalText = WeakHashMap<TextView, CharSequence?>()
     private val originalDrawable = WeakHashMap<ImageView, Drawable?>()
+    private val originalBackground = WeakHashMap<ImageView, Drawable?>()
+    private val originalForeground = WeakHashMap<ImageView, Drawable?>()
     private val appliedIconKey = WeakHashMap<ImageView, String>()
     private val appliedIconDrawable = WeakHashMap<ImageView, Drawable>()
     private val originalWordmarkVisibility = WeakHashMap<ImageView, Int>()
@@ -304,6 +306,7 @@ class SettingsAboutDevice : HookFeature {
         val key = cfg.iconStamp.toString() + "|" + cfg.iconCrop + "|" + cfg.stamp
         if (appliedIconKey[view] == key && view.drawable === appliedIconDrawable[view]) return
         if (!originalDrawable.containsKey(view)) originalDrawable[view] = view.drawable
+        coverUnderlay(view)
         val target = scaleTo(view.width, view.height, source, cfg.iconCrop) ?: return
         val drawable = BitmapDrawable(activity.resources, target).apply { gravity = Gravity.FILL }
         view.setImageDrawable(drawable)
@@ -315,8 +318,35 @@ class SettingsAboutDevice : HookFeature {
         )
     }
 
+    /**
+     * 把图标控件自己带的底层图（background / foreground）收起来。
+     *
+     * 「完整留边」模式下我们的位图四周是透明的，如果这个控件底下还贴着一张
+     * 系统自带的图标（比如那个安卓小人），就会从透明缝里露出来 —— 真机上踩过。
+     */
+    private fun coverUnderlay(view: ImageView) {
+        runCatching {
+            if (!originalBackground.containsKey(view)) {
+                val background = view.background
+                originalBackground[view] = background
+                if (background != null) {
+                    log("已收起图标底下的背景层：" + background.javaClass.simpleName)
+                    view.background = null
+                }
+            }
+            if (!originalForeground.containsKey(view)) {
+                val foreground = view.foreground
+                originalForeground[view] = foreground
+                if (foreground != null) {
+                    log("已收起图标底下的前景层：" + foreground.javaClass.simpleName)
+                    view.foreground = null
+                }
+            }
+        }.onFailure { log("收起底层图失败：$it") }
+    }
+
     private fun restoreIcons() {
-        if (appliedIconKey.isEmpty()) return
+        if (appliedIconKey.isEmpty() && originalBackground.isEmpty() && originalForeground.isEmpty()) return
         val views = appliedIconKey.keys.toList()
         views.forEach { view ->
             runCatching {
@@ -324,6 +354,14 @@ class SettingsAboutDevice : HookFeature {
                 view.setImageDrawable(originalDrawable[view])
             }
         }
+        originalBackground.forEach { (view, drawable) ->
+            runCatching { view.background = drawable }
+        }
+        originalForeground.forEach { (view, drawable) ->
+            runCatching { view.foreground = drawable }
+        }
+        originalBackground.clear()
+        originalForeground.clear()
         appliedIconKey.clear()
         appliedIconDrawable.clear()
     }
@@ -434,7 +472,8 @@ class SettingsAboutDevice : HookFeature {
 
     private fun restoreAll(decor: View) {
         if (originalText.isEmpty() && originalDrawable.isEmpty() &&
-            originalWordmarkVisibility.isEmpty() && !brandHidden
+            originalWordmarkVisibility.isEmpty() && originalBackground.isEmpty() &&
+            originalForeground.isEmpty() && !brandHidden
         ) {
             return
         }
@@ -449,6 +488,12 @@ class SettingsAboutDevice : HookFeature {
         originalWordmarkVisibility.forEach { (view, visibility) ->
             runCatching { view.visibility = visibility }
         }
+        originalBackground.forEach { (view, drawable) ->
+            runCatching { view.background = drawable }
+        }
+        originalForeground.forEach { (view, drawable) ->
+            runCatching { view.foreground = drawable }
+        }
         runCatching {
             if (!brandHidden) return@runCatching
             val image = Views.findById(decor, idOf(ID_MODEL_IMG))
@@ -456,6 +501,8 @@ class SettingsAboutDevice : HookFeature {
         }
         originalText.clear()
         originalDrawable.clear()
+        originalBackground.clear()
+        originalForeground.clear()
         originalWordmarkVisibility.clear()
         appliedIconKey.clear()
         appliedIconDrawable.clear()

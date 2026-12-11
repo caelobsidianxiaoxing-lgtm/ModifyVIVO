@@ -134,13 +134,13 @@ private fun IntroCardMaterial(state: DeviceInfoState) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "这里改的是「关于手机」页上的文字、底部图标和问号气泡；每一项留空都等于保持系统原文，只改你填了的那几项。",
+                text = "改「关于手机」页的文字、底部图标和问号气泡；留空＝保持系统原文。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (state.applied) "当前状态：已应用（改完记得再点一次应用）" else "当前状态：未应用",
+                text = if (state.applied) "已应用（改完再点一次应用）" else "未应用",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -153,8 +153,8 @@ private fun ModelCardMaterial(state: DeviceInfoState) {
     SegmentedColumn(
         content = listOf({
             SegmentedSwitchItem(
-                title = "隐藏型号前的品牌大标",
-                summary = "只把 iQOO / vivo 那张大标隐藏，型号文字照常显示",
+                title = "隐藏品牌大标",
+                summary = "只去掉 iQOO / vivo 大字，型号文字保留",
                 checked = state.config.hideBrand,
                 onCheckedChange = state::applyHideBrand,
             )
@@ -228,27 +228,27 @@ private fun TipsCardMaterial(state: DeviceInfoState) {
             }
             if (state.tipNoteOpen) {
                 Text(
-                    text = "仅高版本设备才有此功能：只有这类系统的「关于手机」页里，存储压缩、运行内存右侧才有可点的问号气泡；低版本点不出来，这里填了也不会有变化。",
+                    text = "只有高版本系统的「关于手机」页才有问号气泡；低版本点不出来，填了也没用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
             }
             Text(
-                text = "只改气泡里的那段正文，气泡形状和关闭按钮保持系统原样。",
+                text = "只改正文，气泡样式不变。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             FieldMaterial(
-                label = "存储压缩（点问号弹出的正文）",
+                label = "存储压缩 · 气泡正文",
                 value = state.config.tipStorage,
                 minLines = 3,
                 onValueChange = state::applyTipStorage,
             )
             Spacer(Modifier.height(10.dp))
             FieldMaterial(
-                label = "运行内存（点问号弹出的正文）",
+                label = "运行内存 · 气泡正文",
                 value = state.config.tipRam,
                 minLines = 3,
                 onValueChange = state::applyTipRam,
@@ -268,17 +268,16 @@ private fun AndroidCardMaterial(state: DeviceInfoState, onPick: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "就是「关于手机」最下面那行：「小图标 + Android 字标 + 版本号」。图片只换最左边那个小图标，" +
-                    "文字默认只替换版本号；打开下面的开关后字标图会隐藏，整行由你填的文字决定。",
+                text = "最下面那行：小图标 + Android 字标 + 版本号。图片只换小图标，文字默认只换版本号。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             FieldMaterial(
                 label = if (state.config.replaceWordmark) {
-                    "整行文字（字标已隐藏，例如 Android 18）"
+                    "整行文字（如 Android 18）"
                 } else {
-                    "版本号（保留字标，只换这里的 17）"
+                    "版本号（如 17）"
                 },
                 value = state.config.androidText,
                 onValueChange = state::applyAndroidText,
@@ -320,7 +319,7 @@ private fun AndroidSwitchCardMaterial(state: DeviceInfoState) {
             {
                 SegmentedSwitchItem(
                     title = "用文字替换 Android 字标",
-                    summary = "关＝保留 Android 字标图，只替换后面的版本号；开＝字标图隐藏，整行直接用你填的文字（例如 Android 18）",
+                    summary = "开＝隐藏字标，整行用你的文字；关＝只换版本号",
                     checked = state.config.replaceWordmark,
                     onCheckedChange = state::applyReplaceWordmark,
                 )
@@ -328,7 +327,7 @@ private fun AndroidSwitchCardMaterial(state: DeviceInfoState) {
             {
                 SegmentedSwitchItem(
                     title = "图标铺满裁剪",
-                    summary = "开＝等比放大铺满后居中裁剪；关＝完整显示、四周留透明",
+                    summary = "开＝铺满裁剪；关＝完整显示（竖图会变窄）",
                     checked = state.config.iconCrop,
                     onCheckedChange = state::applyIconCrop,
                 )
@@ -372,7 +371,7 @@ private fun ModelEditorMaterial(state: DeviceInfoState) {
         text = {
             Column {
                 Text(
-                    text = "留空＝保留系统原文（例如 15）",
+                    text = "留空＝保持系统原文",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
