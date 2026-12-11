@@ -24,10 +24,16 @@ object LogoStore {
     /** 圆角半径 = 短边 × 这个比例（和注入端 CORNER_RADIUS_RATIO 保持一致） */
     const val CORNER_RADIUS_RATIO = 0.08f
 
+    const val BLUR_MIN = 0
+    const val BLUR_MAX = 100
+    const val BLUR_DEFAULT = 50
+
     private const val TAG = "ModifyVIVO-Logo"
     private const val PREFS = "logo"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_STAMP = "stamp"
+    private const val KEY_BLUR = "blur"
+    private const val KEY_USE_ORIGINAL = "use_original"
     private const val IMAGE_NAME = "current.png"
 
     private fun prefs(context: Context) =
@@ -39,11 +45,24 @@ object LogoStore {
 
     fun stamp(context: Context): Long = prefs(context).getLong(KEY_STAMP, 0L)
 
+    /** true = 不裁切，直接按原图比例完整显示（此时蔓延自动关闭） */
+    fun useOriginal(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USE_ORIGINAL, false)
+
+    fun setUseOriginal(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_USE_ORIGINAL, value).commit()
+    }
+
+    fun blur(context: Context): Int =
+        prefs(context).getInt(KEY_BLUR, BLUR_DEFAULT).coerceIn(BLUR_MIN, BLUR_MAX)
+
     /** 应用：打开注入 + 换 stamp，同步落盘。 */
-    fun apply(context: Context): Boolean {
+    fun apply(context: Context, blurPercent: Int, useOriginal: Boolean): Boolean {
         val hasImage = hasImage(context)
         val committed = prefs(context).edit()
             .putBoolean(KEY_ENABLED, hasImage)
+            .putInt(KEY_BLUR, blurPercent.coerceIn(BLUR_MIN, BLUR_MAX))
+            .putBoolean(KEY_USE_ORIGINAL, useOriginal)
             .putLong(KEY_STAMP, System.currentTimeMillis())
             .commit()
         if (!committed) Log.w(TAG, "写配置失败（commit=false）")

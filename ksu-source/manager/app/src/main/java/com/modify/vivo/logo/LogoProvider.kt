@@ -30,7 +30,8 @@ class LogoProvider : ContentProvider() {
         if (uri.lastPathSegment != PATH_CONFIG) return null
         val enabled = if (LogoStore.isEnabled(ctx) && LogoStore.hasImage(ctx)) 1 else 0
         val cursor = MatrixCursor(COLUMNS)
-        cursor.addRow(arrayOf<Any>(enabled, LogoStore.stamp(ctx)))
+        val useOriginal = if (LogoStore.useOriginal(ctx)) 1 else 0
+        cursor.addRow(arrayOf<Any>(enabled, LogoStore.blur(ctx), LogoStore.stamp(ctx), useOriginal))
         return cursor
     }
 
@@ -65,6 +66,6 @@ class LogoProvider : ContentProvider() {
         const val PATH_CONFIG = "config"
         const val PATH_IMAGE = "image"
         const val MODE_READ = "r"
-        val COLUMNS = arrayOf("enabled", "stamp")
+        val COLUMNS = arrayOf("enabled", "blur", "stamp", "use_original")
     }
 }

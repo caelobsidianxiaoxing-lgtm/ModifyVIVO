@@ -26,8 +26,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +42,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.modify.vivo.logo.LogoStore
 import com.modify.vivo.ui.navigation3.LocalNavigator
 import com.modify.vivo.ui.theme.LocalEnableBlur
 import com.modify.vivo.ui.util.BlurredBar
@@ -48,13 +52,17 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import kotlin.math.roundToInt
 
 /** 模块 → 系统卡片修改（Miuix 版） */
 @Composable
@@ -66,6 +74,9 @@ fun SystemCardMiuix(state: SystemCardState) {
     val barColor = if (backdrop != null) Color.Transparent else colorScheme.surface
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         state.pick(uri)
+    }
+    val openPicker: () -> Unit = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     Scaffold(
@@ -108,46 +119,11 @@ fun SystemCardMiuix(state: SystemCardState) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         PreviewCardMiuix(state)
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(
-                                        text = "选择图片",
-                                        onClick = {
-                                            picker.launch(
-                                                PickVisualMediaRequest(
-                                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                ),
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    )
-                                    TextButton(
-                                        text = "清除图片",
-                                        onClick = state::clearImage,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(
-                                        text = "恢复默认",
-                                        onClick = state::resetToDefault,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(
-                                        text = "应用",
-                                        onClick = state::apply,
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                                    )
-                                }
-                            }
+                        ModeCardMiuix(state)
+                        if (!state.useOriginal) {
+                            BlurCardMiuix(state)
                         }
+                        ActionCardMiuix(state, openPicker)
 
                         state.status?.let { text ->
                             Text(
@@ -176,15 +152,10 @@ private fun PreviewCardMiuix(state: SystemCardState) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(PREVIEW_RATIO)
-                        .clip(RoundedCornerShape(percent = PREVIEW_CORNER_PERCENT)),
+                        .clip(RoundedCornerShape(12.dp)),
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(PREVIEW_RATIO)
-                        .clip(RoundedCornerShape(percent = PREVIEW_CORNER_PERCENT)),
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().aspectRatio(PREVIEW_RATIO)) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -225,15 +196,117 @@ private fun PreviewCardMiuix(state: SystemCardState) {
             Text(
                 text = "注入状态：" + state.injectionText(),
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
                 color = if (state.lastPingAt > 0L) colorScheme.primary else Color(0xFFB26A00),
             )
         }
     }
 }
 
-/** 预览图宽高比 = 真机 origin_logo_image 的 1260:831 */
-private const val PREVIEW_RATIO = 1260f / 831f
+@Composable
+private fun ModeCardMiuix(state: SystemCardState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        SwitchPreference(
+            title = "不启用裁切，直接使用原图",
+            summary = if (state.useOriginal) {
+                "整张图等比放进卡片，蔓延自动关闭"
+            } else {
+                "开启后不裁剪：小图会被放大，四周可能留白";
+            },
+            startAction = {
+                Icon(
+                    imageVector = Icons.Rounded.CropFree,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 6.dp),
+                    tint = colorScheme.onBackground,
+                )
+            },
+            checked = state.useOriginal,
+            onCheckedChange = state::setUseOriginal,
+        )
+    }
+}
 
-/** 预览圆角：和注入端一致（短边 8%） */
-private const val PREVIEW_CORNER_PERCENT = (LogoStore.CORNER_RADIUS_RATIO * 100f).toInt()
+@Composable
+private fun BlurCardMiuix(state: SystemCardState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "蔓延 / 模糊",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onBackground,
+                )
+                Text(
+                    text = state.blurPercent.toString() + "%",
+                    fontSize = 14.sp,
+                    color = colorScheme.onBackground.copy(alpha = 0.6f),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "用你选的这张图的边缘颜色往卡片四周晕开（顶部不蔓延）",
+                fontSize = 12.sp,
+                color = colorScheme.onBackground.copy(alpha = 0.6f),
+            )
+            var sliderValue by remember(state.blurPercent) {
+                mutableFloatStateOf(state.blurPercent.toFloat())
+            }
+            Slider(
+                value = sliderValue,
+                onValueChange = {
+                    sliderValue = it
+                    state.setBlur(it.roundToInt())
+                },
+                valueRange = 0f..100f,
+                showKeyPoints = true,
+                keyPoints = listOf(0f, 25f, 50f, 75f, 100f),
+                magnetThreshold = 0.02f,
+                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionCardMiuix(state: SystemCardState, onPick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    text = "选择图片",
+                    onClick = onPick,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "清除图片",
+                    onClick = state::clearImage,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    text = "恢复默认",
+                    onClick = state::resetToDefault,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "应用",
+                    onClick = state::apply,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+/** 预览画布比例 = 真机卡片 1440:1004 */
+private const val PREVIEW_RATIO = 1440f / 1004f

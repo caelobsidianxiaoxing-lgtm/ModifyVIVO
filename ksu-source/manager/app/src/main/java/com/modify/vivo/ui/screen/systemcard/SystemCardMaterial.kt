@@ -18,29 +18,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.modify.vivo.logo.LogoStore
 import com.modify.vivo.ui.component.material.ExpressiveScaffold
+import com.modify.vivo.ui.component.material.SegmentedColumn
+import com.modify.vivo.ui.component.material.SegmentedSwitchItem
 import com.modify.vivo.ui.component.material.TonalCard
 import com.modify.vivo.ui.component.material.TopBarBackButton
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.navigation3.LocalNavigator
+import kotlin.math.roundToInt
 
 /** 模块 → 系统卡片修改（Material 版） */
 @Composable
@@ -49,6 +56,9 @@ fun SystemCardMaterial(state: SystemCardState) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         state.pick(uri)
+    }
+    val openPicker: () -> Unit = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     ExpressiveScaffold(
@@ -72,99 +82,12 @@ fun SystemCardMaterial(state: SystemCardState) {
         ) {
             Spacer(Modifier.height(4.dp))
 
-            TonalCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    val preview = state.preview
-                    if (preview != null) {
-                        Image(
-                            bitmap = preview.asImageBitmap(),
-                            contentDescription = "预览",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(PREVIEW_RATIO)
-                                .clip(RoundedCornerShape(percent = PREVIEW_CORNER_PERCENT)),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(PREVIEW_RATIO),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Wallpaper,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "还没有图片，点下面「选择图片」",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "替换位置：设置 → 关于手机 → 顶部",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = if (state.hasImage) "已选择" else "未选择",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "注入状态：" + state.injectionText(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.lastPingAt > 0L) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color(0xFFB26A00)
-                        },
-                    )
-                }
+            PreviewCardMaterial(state)
+            ModeCardMaterial(state)
+            if (!state.useOriginal) {
+                BlurCardMaterial(state)
             }
-
-            TonalCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                picker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("选择图片")
-                        }
-                        OutlinedButton(onClick = state::clearImage, modifier = Modifier.weight(1f)) {
-                            Text("清除图片")
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = state::resetToDefault, modifier = Modifier.weight(1f)) {
-                            Text("恢复默认")
-                        }
-                        Button(onClick = state::apply, modifier = Modifier.weight(1f)) {
-                            Text("应用")
-                        }
-                    }
-                }
-            }
+            ActionCardMaterial(state, openPicker)
 
             state.status?.let { text ->
                 Text(
@@ -180,8 +103,148 @@ fun SystemCardMaterial(state: SystemCardState) {
     }
 }
 
-/** 预览图宽高比 = 真机 origin_logo_image 的 1260:831 */
-private const val PREVIEW_RATIO = 1260f / 831f
+@Composable
+private fun PreviewCardMaterial(state: SystemCardState) {
+    TonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            val preview = state.preview
+            if (preview != null) {
+                Image(
+                    bitmap = preview.asImageBitmap(),
+                    contentDescription = "预览",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(PREVIEW_RATIO)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(PREVIEW_RATIO),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "还没有图片，点下面「选择图片」",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "替换位置：设置 → 关于手机 → 顶部",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = if (state.hasImage) "已选择" else "未选择",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "注入状态：" + state.injectionText(),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.lastPingAt > 0L) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color(0xFFB26A00)
+                },
+            )
+        }
+    }
+}
 
-/** 预览圆角：和注入端一致（短边 8%） */
-private const val PREVIEW_CORNER_PERCENT = (LogoStore.CORNER_RADIUS_RATIO * 100f).toInt()
+@Composable
+private fun ModeCardMaterial(state: SystemCardState) {
+    SegmentedColumn(
+        content = listOf({
+            SegmentedSwitchItem(
+                icon = Icons.Rounded.CropFree,
+                title = "不启用裁切，直接使用原图",
+                summary = if (state.useOriginal) {
+                    "整张图等比放进卡片，蔓延自动关闭"
+                } else {
+                    "开启后不裁剪：小图会被放大，四周可能留白"
+                },
+                checked = state.useOriginal,
+                onCheckedChange = state::setUseOriginal,
+            )
+        }),
+    )
+}
+
+@Composable
+private fun BlurCardMaterial(state: SystemCardState) {
+    TonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "蔓延 / 模糊",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = state.blurPercent.toString() + "%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "用你选的这张图的边缘颜色往卡片四周晕开（顶部不蔓延）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val sliderState = rememberSliderState(value = state.blurPercent.toFloat(), trackRange = 0f..100f)
+            LaunchedEffect(sliderState.value.roundToInt()) {
+                state.setBlur(sliderState.value.roundToInt())
+            }
+            Slider(state = sliderState, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun ActionCardMaterial(state: SystemCardState, onPick: () -> Unit) {
+    TonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onPick, modifier = Modifier.weight(1f)) {
+                    Text("选择图片")
+                }
+                OutlinedButton(onClick = state::clearImage, modifier = Modifier.weight(1f)) {
+                    Text("清除图片")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = state::resetToDefault, modifier = Modifier.weight(1f)) {
+                    Text("恢复默认")
+                }
+                Button(onClick = state::apply, modifier = Modifier.weight(1f)) {
+                    Text("应用")
+                }
+            }
+        }
+    }
+}
+
+/** 预览画布比例 = 真机卡片 1440:1004 */
+private const val PREVIEW_RATIO = 1440f / 1004f

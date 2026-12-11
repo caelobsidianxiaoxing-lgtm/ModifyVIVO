@@ -22,12 +22,17 @@ internal object LogoSource {
 
     private val IMAGE_URI: Uri = Uri.parse("content://" + AUTHORITY + "/image")
     private val CONFIG_URI: Uri = Uri.parse("content://" + AUTHORITY + "/config")
-    private val COLUMNS = arrayOf("enabled", "stamp")
+    private val COLUMNS = arrayOf("enabled", "blur", "stamp", "use_original")
 
     /** 兜底图（可选）：assets/settings_logo/logo.png */
     private const val FALLBACK_ASSET = "settings_logo/logo.png"
 
-    data class Config(val enabled: Boolean, val stamp: Long)
+    data class Config(
+        val enabled: Boolean,
+        val blurPercent: Int,
+        val stamp: Long,
+        val useOriginal: Boolean,
+    )
 
     private var cached: Bitmap? = null
     private var cachedStamp: Long = Long.MIN_VALUE
@@ -38,7 +43,12 @@ internal object LogoSource {
             if (!cursor.moveToFirst()) {
                 null
             } else {
-                Config(enabled = cursor.getInt(0) == 1, stamp = cursor.getLong(1))
+                Config(
+                    enabled = cursor.getInt(0) == 1,
+                    blurPercent = cursor.getInt(1),
+                    stamp = cursor.getLong(2),
+                    useOriginal = cursor.getInt(3) == 1,
+                )
             }
         }
     }.getOrNull()

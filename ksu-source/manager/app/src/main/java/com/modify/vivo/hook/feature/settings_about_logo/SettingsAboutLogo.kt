@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -21,17 +22,17 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.util.WeakHashMap
 
 /**
- * 功能：设置 → 关于手机 → 顶部「系统版本」图片替换（带圆角裁切）。
+ * 功能：设置 → 关于手机 → 顶部「系统版本」图片替换 + 卡片颜色蔓延（取自替换后的那张图）。
  *
- * 现场结构（真机 dumpsys 抓的）：
- *   FrameLayout #vv_origin_ocean_card_view            0,0-1440,1004
+ * 真机结构：
+ *   FrameLayout #vv_origin_ocean_card_view            0,0-1440,1004   卡片
  *     VideoView   #origin_logo_video                  GONE
- *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景（本功能不碰）
+ *     ImageView   #origin_logo_image_bg               -6,0-1447,1004   卡片背景 ← 蔓延图放这里
  *     VGridFrameLayout #origin_logo_image_grid_layout 0,0-1440,831
- *       ImageView #origin_logo_image                  90,0-1350,831    ← 只换这个
+ *       ImageView #origin_logo_image                  90,0-1350,831    真正的图片 ← 换这张
  *
- * 只改内存里的 View，不写任何文件、不碰系统分区。
- * 图来自管理器 App 的 ContentProvider，读不到就什么都不做。
+ * 两个 ImageView 的 scaleType 都是 CENTER_INSIDE（只缩不放），
+ * 所以位图必须**按控件真实像素尺寸**生成，否则会显示成一小块。
  */
 class SettingsAboutLogo : HookFeature {
 
@@ -39,7 +40,8 @@ class SettingsAboutLogo : HookFeature {
 
     private val originals = WeakHashMap<View, Drawable?>()
     private val appliedDrawable = WeakHashMap<View, Drawable>()
-    private val appliedStamp = WeakHashMap<View, Long>()
+    private val imageStamp = WeakHashMap<View, Long>()
+    private val glowStamp = WeakHashMap<View, Long>()
     private var missLogged = false
     private var disabledLogged = false
     private var lastPingAt = 0L
@@ -105,7 +107,9 @@ class SettingsAboutLogo : HookFeature {
         }
         disabledLogged = false
 
+        val lpparam = params ?: return
         val logoId = Views.idOf(activity, TARGET, ID_LOGO)
+        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
         if (logoId == 0) {
             log("解析不到 id/$ID_LOGO")
             return
@@ -122,69 +126,147 @@ class SettingsAboutLogo : HookFeature {
         missLogged = false
 
         if (logo.width <= 0 || logo.height <= 0) {
-            if (attempt < MAX_ATTEMPT) {
-                decor.postDelayed({
-                    runCatching { applyTo(activity, decor, attempt + 1) }
-                        .onFailure { log("重试失败：" + it) }
-                }, RETRY_DELAY_MS)
-            }
+            retry(activity, decor, attempt)
             return
         }
 
-        val stamp = config.stamp
-        val current = appliedDrawable[logo]
-        if (appliedStamp[logo] == stamp && current != null && logo.drawable === current) return
-
-        val lpparam = params ?: return
         val bitmap = LogoSource.image(activity, lpparam, config.stamp)
         if (bitmap == null) {
             log("拿到配置但没有图片（还没选图？）")
             return
         }
 
-        remember(logo)
-        val res = activity.resources
-        val rounded = roundedBitmap(bitmap, CORNER_RADIUS_RATIO)
-        val drawable = BitmapDrawable(res, rounded).apply { gravity = Gravity.FILL }
-        logo.setImageDrawable(drawable)
-        appliedDrawable[logo] = drawable
-        appliedStamp[logo] = stamp
-
-        // 有些 ROM 会在 onResume 之后用自己的 Runnable 把图设回去，兜一次
-        decor.postDelayed({
-            runCatching {
-                val keep = appliedDrawable[logo] ?: return@runCatching
-                if (logo.drawable !== keep) logo.setImageDrawable(keep)
+        // ---- 1) 图片：按控件尺寸裁好 + 圆角 ----
+        if (imageStamp[logo] != config.stamp || appliedDrawable[logo] == null) {
+            remember(logo)
+            val target = if (config.useOriginal) {
+                fitInsideRounded(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
+            } else {
+                fitAndRound(bitmap, logo.width, logo.height, CORNER_RADIUS_RATIO)
             }
-        }, REASSERT_DELAY_MS)
+            val drawable = BitmapDrawable(activity.resources, target).apply { gravity = Gravity.FILL }
+            logo.setImageDrawable(drawable)
+            appliedDrawable[logo] = drawable
+            imageStamp[logo] = config.stamp
+            log("已替换图片：" + logo.width + "x" + logo.height + "，源图 " + bitmap.width + "x" + bitmap.height +
+                "，圆角 " + (minOf(logo.width, logo.height) * CORNER_RADIUS_RATIO).toInt() + "px")
+            decor.postDelayed({
+                runCatching {
+                    val keep = appliedDrawable[logo] ?: return@runCatching
+                    if (logo.drawable !== keep) logo.setImageDrawable(keep)
+                }
+            }, REASSERT_DELAY_MS)
+        }
 
-        log("已替换：" + logo.width + "x" + logo.height + "，图 " + bitmap.width + "x" + bitmap.height +
-            "，圆角 " + (rounded.width * CORNER_RADIUS_RATIO).toInt() + "px，stamp=" + config.stamp)
+        // ---- 2) 蔓延：画到卡片背景上 ----
+        // 不裁切模式：蔓延自动关闭，并把原生背景还原回去
+        if (config.useOriginal) {
+            val previous = Views.findById(decor, backgroundId) as? ImageView
+            if (previous != null && glowStamp.remove(previous) != null) {
+                restoreDrawable(previous)
+                appliedDrawable.remove(previous)
+                log("不裁切模式：蔓延已关闭，原生背景已还原")
+            }
+            return
+        }
+        val background = Views.findById(decor, backgroundId) as? ImageView
+        if (background == null) {
+            log("没找到 id/$ID_LOGO_BG，只换图不蔓延")
+            return
+        }
+        if (background.width <= 0 || background.height <= 0) {
+            // 背景控件刚起来还没测量出来（真机日志里见过 0x0），等下一轮
+            log("背景控件还没测量(" + background.width + "x" + background.height + ")，稍后重试蔓延")
+            retry(activity, decor, attempt)
+            return
+        }
+        if (glowStamp[background] != config.stamp || appliedDrawable[background] == null) {
+            val glow = GlowFactory.make(bitmap, logo, background, config.blurPercent)
+            if (glow == null) {
+                log("蔓延图生成失败（背景 " + background.width + "x" + background.height + "）")
+            } else {
+                remember(background)
+                val drawable = BitmapDrawable(activity.resources, glow).apply { gravity = Gravity.FILL }
+                background.setImageDrawable(drawable)
+                appliedDrawable[background] = drawable
+                glowStamp[background] = config.stamp
+                log("已生成蔓延：" + background.width + "x" + background.height + "，强度 " + config.blurPercent + "%")
+            }
+        }
     }
 
-    /** 圆角裁切：把图先画进一张圆角矩形裁切过的位图，再交给 ImageView 铺满。 */
-    private fun roundedBitmap(src: Bitmap, radiusRatio: Float): Bitmap {
-        val width = src.width
-        val height = src.height
+    private fun retry(activity: Activity, decor: View, attempt: Int) {
+        if (attempt >= MAX_ATTEMPT) return
+        decor.postDelayed({
+            runCatching { applyTo(activity, decor, attempt + 1) }
+                .onFailure { log("重试失败：" + it) }
+        }, RETRY_DELAY_MS)
+    }
+
+    /** 居中裁剪铺满目标尺寸 + 圆角。位图尺寸 == 控件尺寸，CENTER_INSIDE 也不会缩小。 */
+    private fun fitAndRound(src: Bitmap, targetW: Int, targetH: Int, radiusRatio: Float): Bitmap {
+        val width = targetW.coerceAtMost(MAX_SIDE)
+        val height = targetH.coerceAtMost(MAX_SIDE)
         if (width <= 0 || height <= 0) return src
-        val radius = minOf(width, height) * radiusRatio
         val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val radius = minOf(width, height) * radiusRatio
         val path = Path()
         path.addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, Path.Direction.CW)
         canvas.clipPath(path)
-        canvas.drawBitmap(src, 0f, 0f, paint)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(src, centerCropRect(src, width, height), RectF(0f, 0f, width.toFloat(), height.toFloat()), paint)
         return output
+    }
+
+    /** 不裁切：整张图等比缩放进目标框（小图放大），居中，带圆角，四周透明。 */
+    private fun fitInsideRounded(src: Bitmap, targetW: Int, targetH: Int, radiusRatio: Float): Bitmap {
+        val width = targetW.coerceAtMost(MAX_SIDE)
+        val height = targetH.coerceAtMost(MAX_SIDE)
+        if (width <= 0 || height <= 0) return src
+        val scale = minOf(width.toFloat() / src.width, height.toFloat() / src.height)
+        val drawW = (src.width * scale).toInt().coerceIn(1, width)
+        val drawH = (src.height * scale).toInt().coerceIn(1, height)
+        val left = (width - drawW) / 2f
+        val top = (height - drawH) / 2f
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val radius = minOf(drawW, drawH) * radiusRatio
+        val path = Path()
+        path.addRoundRect(RectF(left, top, left + drawW, top + drawH), radius, radius, Path.Direction.CW)
+        canvas.clipPath(path)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(src, Rect(0, 0, src.width, src.height), RectF(left, top, left + drawW, top + drawH), paint)
+        return output
+    }
+
+    private fun centerCropRect(src: Bitmap, targetW: Int, targetH: Int): Rect {
+        val sw = src.width
+        val sh = src.height
+        if (sw <= 0 || sh <= 0) return Rect(0, 0, sw, sh)
+        val scale = maxOf(targetW.toFloat() / sw, targetH.toFloat() / sh)
+        val w = (targetW / scale).toInt().coerceIn(1, sw)
+        val h = (targetH / scale).toInt().coerceIn(1, sh)
+        val left = (sw - w) / 2
+        val top = (sh - h) / 2
+        return Rect(left, top, left + w, top + h)
     }
 
     private fun restore(decor: View, activity: Activity) {
         val logoId = Views.idOf(activity, TARGET, ID_LOGO)
+        val backgroundId = Views.idOf(activity, TARGET, ID_LOGO_BG)
         val logo = Views.findById(decor, logoId)
-        val hadApplied = logo != null && appliedStamp.remove(logo) != null
+        val background = Views.findById(decor, backgroundId)
+        var hadApplied = false
         if (logo != null) {
+            if (imageStamp.remove(logo) != null) hadApplied = true
             restoreDrawable(logo)
             appliedDrawable.remove(logo)
+        }
+        if (background != null) {
+            if (glowStamp.remove(background) != null) hadApplied = true
+            restoreDrawable(background)
+            appliedDrawable.remove(background)
         }
         if (hadApplied) {
             originals.clear()
@@ -213,13 +295,17 @@ class SettingsAboutLogo : HookFeature {
     private companion object {
         const val TARGET = "com.android.settings"
         const val ID_LOGO = "origin_logo_image"
+        const val ID_LOGO_BG = "origin_logo_image_bg"
         const val PING_AUTHORITY = "com.modify.vivo.lsp_ping"
         const val TAG = "[ModifyVIVO/logo] "
 
-        /** 圆角半径 = 图片短边 × 这个比例（App 预览用的是同一个数） */
+        /** 圆角半径 = 图片短边 × 这个比例（App 预览同一个数） */
         const val CORNER_RADIUS_RATIO = 0.08f
 
-        const val MAX_ATTEMPT = 4
+        /** 生成位图的最大边长，防 OOM */
+        const val MAX_SIDE = 2400
+
+        const val MAX_ATTEMPT = 6
         const val RETRY_DELAY_MS = 250L
         const val REASSERT_DELAY_MS = 500L
         const val PING_INTERVAL_MS = 10L * 60L * 1000L
