@@ -189,18 +189,18 @@ private fun TextRowCardMaterial(spec: DeviceStore.RowSpec, state: DeviceInfoStat
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
             )
-            Spacer(Modifier.height(10.dp))
-            FieldMaterial(
-                label = spec.summaryLabel,
-                value = state.config.summaryOf(spec.key),
-                onValueChange = { state.applyRowText(spec.key, true, it) },
-            )
-            Spacer(Modifier.height(10.dp))
-            FieldMaterial(
-                label = spec.titleLabel,
-                value = state.config.titleOf(spec.key),
-                onValueChange = { state.applyRowText(spec.key, false, it) },
-            )
+            spec.fields.forEach { field ->
+                Spacer(Modifier.height(10.dp))
+                FieldMaterial(
+                    label = field.label,
+                    value = if (field.isSummary) {
+                        state.config.summaryOf(spec.key)
+                    } else {
+                        state.config.titleOf(spec.key)
+                    },
+                    onValueChange = { state.applyRowText(spec.key, field.isSummary, it) },
+                )
+            }
         }
     }
 }
@@ -268,13 +268,18 @@ private fun AndroidCardMaterial(state: DeviceInfoState, onPick: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "就是「关于手机」最下面那行：「图标 + Android + 版本号」。文字单独可改，图标按控件真实像素自动缩放。",
+                text = "就是「关于手机」最下面那行：「小图标 + Android 字标 + 版本号」。图片只换最左边那个小图标，" +
+                    "文字默认只替换版本号；打开下面的开关后字标图会隐藏，整行由你填的文字决定。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             FieldMaterial(
-                label = "文字（留空＝系统原文，例如 17）",
+                label = if (state.config.replaceWordmark) {
+                    "整行文字（字标已隐藏，例如 Android 18）"
+                } else {
+                    "版本号（保留字标，只换这里的 17）"
+                },
                 value = state.config.androidText,
                 onValueChange = state::applyAndroidText,
             )
@@ -314,10 +319,10 @@ private fun AndroidSwitchCardMaterial(state: DeviceInfoState) {
         content = listOf(
             {
                 SegmentedSwitchItem(
-                    title = "连 Android 字标一起换",
-                    summary = "关＝只换最左边那个小图标；开＝小图标和 Android 字标都换成这张图",
-                    checked = state.config.iconBoth,
-                    onCheckedChange = state::applyIconBoth,
+                    title = "用文字替换 Android 字标",
+                    summary = "关＝保留 Android 字标图，只替换后面的版本号；开＝字标图隐藏，整行直接用你填的文字（例如 Android 18）",
+                    checked = state.config.replaceWordmark,
+                    onCheckedChange = state::applyReplaceWordmark,
                 )
             },
             {

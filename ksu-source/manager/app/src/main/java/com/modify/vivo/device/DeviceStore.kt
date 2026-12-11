@@ -43,31 +43,52 @@ object DeviceStore {
         val title: String = "",
     )
 
-    /** 一个参数行的说明（id 名 + 界面上给用户看的名字 + 两个输入框的标签） */
+    /** 一个输入框：[label] 界面上的标签，[isSummary] true 写 `#summary`、false 写 `#title` */
+    data class RowField(
+        val label: String,
+        val isSummary: Boolean,
+    )
+
+    /** 一个可改行：id 名 + 界面上给用户看的名字 + 按真机顺序排好的输入框 */
     data class RowSpec(
         val key: String,
         val name: String,
-        val summaryLabel: String,
-        val titleLabel: String,
+        val fields: List<RowField>,
     )
 
-    /** 参数行：左大字（值）在 `#summary`，右小字（名称）在 `#title` */
+    /** 参数行：左边是值（`#summary`），右边是名称（`#title`） */
+    private val VALUE_AND_NAME = listOf(
+        RowField("左侧大字（值）", true),
+        RowField("右侧小字（名称）", false),
+    )
+
+    /** 二级入口：上面是标题（`#title`），下面是说明（`#summary`） */
+    private val TITLE_AND_SUMMARY = listOf(
+        RowField("上方标题", false),
+        RowField("下方小字", true),
+    )
+
+    /** 只有标题、没有下方小字的行（真机上 `#summary` 是 GONE） */
+    private val TITLE_ONLY = listOf(
+        RowField("标题", false),
+    )
+
     val INFO_ROWS: List<RowSpec> = listOf(
-        RowSpec("ll_device_name", "设备名称", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_cpu", "处理器", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_storage", "手机存储", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_ram", "运行内存", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_storage_compress", "存储压缩", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_chip", "芯片", "左大字（值）", "右小字（名称）"),
-        RowSpec("device_info_battery", "电池容量", "左大字（值）", "右小字（名称）"),
+        RowSpec("ll_device_name", "设备名称", VALUE_AND_NAME),
+        RowSpec("device_info_cpu", "处理器", VALUE_AND_NAME),
+        RowSpec("device_info_storage", "手机存储", VALUE_AND_NAME),
+        RowSpec("device_info_ram", "运行内存", VALUE_AND_NAME),
+        RowSpec("device_info_storage_compress", "存储压缩", VALUE_AND_NAME),
+        RowSpec("device_info_chip", "芯片", VALUE_AND_NAME),
+        RowSpec("device_info_battery", "电池容量", VALUE_AND_NAME),
     )
 
-    /** 二级入口：标题在上（`#title`）、说明在下（`#summary`） */
     val ENTRY_ROWS: List<RowSpec> = listOf(
-        RowSpec("version_info", "版本信息", "下方小字", "标题"),
-        RowSpec("status_info", "状态信息", "下方小字", "标题"),
-        RowSpec("legal_info", "法律信息", "下方小字", "标题"),
-        RowSpec("user_advisor_plan", "用户顾问计划", "下方小字", "标题"),
+        RowSpec("version_info", "版本信息", TITLE_AND_SUMMARY),
+        RowSpec("status_info", "状态信息", TITLE_AND_SUMMARY),
+        RowSpec("legal_info", "法律信息", TITLE_AND_SUMMARY),
+        // 用户顾问计划在真机上只有标题，没有下方小字
+        RowSpec("user_advisor_plan", "用户顾问计划", TITLE_ONLY),
     )
 
     /** 全部可改文字的容器 id 名（注入端按这个清单找 View） */
@@ -81,7 +102,8 @@ object DeviceStore {
         val rows: Map<String, RowText> = emptyMap(),
         val tipStorage: String = "",
         val tipRam: String = "",
-        val iconBoth: Boolean = false,
+        /** 开＝底部 Android 行改成整行用自填文字（隐藏 Android 字标图）；关＝只替换版本号 */
+        val replaceWordmark: Boolean = false,
         val iconCrop: Boolean = true,
     ) {
         fun summaryOf(key: String): String = rows[key]?.summary.orEmpty()
@@ -133,7 +155,7 @@ object DeviceStore {
         root.put("hideBrand", config.hideBrand)
         root.put("modelText", config.modelText)
         root.put("androidText", config.androidText)
-        root.put("iconBoth", config.iconBoth)
+        root.put("replaceWordmark", config.replaceWordmark)
         root.put("iconCrop", config.iconCrop)
         root.put("tipStorage", config.tipStorage)
         root.put("tipRam", config.tipRam)
@@ -173,7 +195,7 @@ object DeviceStore {
                 rows = rows,
                 tipStorage = root.optString("tipStorage"),
                 tipRam = root.optString("tipRam"),
-                iconBoth = root.optBoolean("iconBoth", false),
+                replaceWordmark = root.optBoolean("replaceWordmark", false),
                 iconCrop = root.optBoolean("iconCrop", true),
             )
         }.getOrDefault(Config())

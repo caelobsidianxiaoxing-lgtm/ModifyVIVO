@@ -93,8 +93,9 @@ class DeviceInfoState(
 
     // ------------------------------------------------------------ 图标
 
-    fun applyIconBoth(value: Boolean) {
-        config = config.copy(iconBoth = value)
+    /** 开＝Android 字标图隐藏、整行用自填文字；关＝只替换版本号 */
+    fun applyReplaceWordmark(value: Boolean) {
+        config = config.copy(replaceWordmark = value)
     }
 
     fun applyIconCrop(value: Boolean) {

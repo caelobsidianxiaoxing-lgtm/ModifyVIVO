@@ -42,7 +42,8 @@ internal object DeviceSource {
         val rows: Map<String, RowText>,
         val tipStorage: String,
         val tipRam: String,
-        val iconBoth: Boolean,
+        /** 开＝Android 字标图隐藏，整行用自填文字；关＝只替换版本号 */
+        val replaceWordmark: Boolean,
         val iconCrop: Boolean,
     )
 
@@ -82,7 +83,7 @@ internal object DeviceSource {
                 rows = rows,
                 tipStorage = root.optString("tipStorage"),
                 tipRam = root.optString("tipRam"),
-                iconBoth = root.optBoolean("iconBoth", false),
+                replaceWordmark = root.optBoolean("replaceWordmark", false),
                 iconCrop = root.optBoolean("iconCrop", true),
             )
         }

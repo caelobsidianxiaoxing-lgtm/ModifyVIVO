@@ -66,8 +66,9 @@ class SettingsAboutDevice : HookFeature {
 
     private val originalText = WeakHashMap<TextView, CharSequence?>()
     private val originalDrawable = WeakHashMap<ImageView, Drawable?>()
-    private val appliedIconStamp = WeakHashMap<ImageView, Long>()
+    private val appliedIconKey = WeakHashMap<ImageView, String>()
     private val appliedIconDrawable = WeakHashMap<ImageView, Drawable>()
+    private val originalWordmarkVisibility = WeakHashMap<ImageView, Int>()
 
     private var brandHidden = false
     private var lastTipRow = ""
@@ -223,6 +224,7 @@ class SettingsAboutDevice : HookFeature {
 
         applyBrand(cfg, decor)
         applyTexts(cfg, decor)
+        applyWordmark(cfg, decor)
         applyIcon(cfg, activity, decor)
     }
 
@@ -238,6 +240,26 @@ class SettingsAboutDevice : HookFeature {
         } else if (brandHidden && image.visibility != View.VISIBLE) {
             image.visibility = View.VISIBLE
             brandHidden = false
+        }
+    }
+
+    /**
+     * 底部 Android 行里的「Android 字标」：
+     * 开＝把字标图隐藏（整行只留你填的文字），关＝还原本来的显示状态。
+     * 文字没填就不隐藏，免得整行变成只剩一个图标。
+     */
+    private fun applyWordmark(cfg: DeviceSource.Config, decor: View) {
+        val view = Views.findById(decor, idOf(ID_IV_ANDROID)) as? ImageView ?: return
+        val original = originalWordmarkVisibility[view]
+            ?: view.visibility.also { originalWordmarkVisibility[view] = it }
+        val hide = cfg.replaceWordmark && cfg.androidText.isNotBlank()
+        if (hide) {
+            if (view.visibility != View.GONE) {
+                view.visibility = View.GONE
+                log("已隐藏 Android 字标图（改用自填文字）")
+            }
+        } else if (view.visibility != original) {
+            view.visibility = original
         }
     }
 
@@ -276,34 +298,33 @@ class SettingsAboutDevice : HookFeature {
             return
         }
         val source = DeviceSource.image(activity, lpparam, cfg.iconStamp) ?: return
-        val names = if (cfg.iconBoth) listOf(ID_IV_VERSION, ID_IV_ANDROID) else listOf(ID_IV_VERSION)
-        for (name in names) {
-            val view = Views.findById(row, idOf(name)) as? ImageView ?: continue
-            if (view.width <= 0 || view.height <= 0) continue
-            if (appliedIconStamp[view] == cfg.iconStamp && view.drawable === appliedIconDrawable[view]) continue
-            if (!originalDrawable.containsKey(view)) originalDrawable[view] = view.drawable
-            val target = scaleTo(view.width, view.height, source, cfg.iconCrop) ?: continue
-            val drawable = BitmapDrawable(activity.resources, target).apply { gravity = Gravity.FILL }
-            view.setImageDrawable(drawable)
-            appliedIconStamp[view] = cfg.iconStamp
-            appliedIconDrawable[view] = drawable
-            log(
-                "已替换底部图标：" + view.width + "x" + view.height +
-                    "，模式=" + (if (cfg.iconCrop) "铺满裁剪" else "完整留边"),
-            )
-        }
+        val view = Views.findById(row, idOf(ID_IV_VERSION)) as? ImageView ?: return
+        if (view.width <= 0 || view.height <= 0) return
+        // 钥匙里带上 stamp，换了「铺满/完整」或重新点应用都会重画
+        val key = cfg.iconStamp.toString() + "|" + cfg.iconCrop + "|" + cfg.stamp
+        if (appliedIconKey[view] == key && view.drawable === appliedIconDrawable[view]) return
+        if (!originalDrawable.containsKey(view)) originalDrawable[view] = view.drawable
+        val target = scaleTo(view.width, view.height, source, cfg.iconCrop) ?: return
+        val drawable = BitmapDrawable(activity.resources, target).apply { gravity = Gravity.FILL }
+        view.setImageDrawable(drawable)
+        appliedIconKey[view] = key
+        appliedIconDrawable[view] = drawable
+        log(
+            "已替换底部图标：" + view.width + "x" + view.height +
+                "，模式=" + (if (cfg.iconCrop) "铺满裁剪" else "完整留边"),
+        )
     }
 
     private fun restoreIcons() {
-        if (appliedIconStamp.isEmpty()) return
-        val views = appliedIconStamp.keys.toList()
+        if (appliedIconKey.isEmpty()) return
+        val views = appliedIconKey.keys.toList()
         views.forEach { view ->
             runCatching {
                 if (!originalDrawable.containsKey(view)) return@runCatching
                 view.setImageDrawable(originalDrawable[view])
             }
         }
-        appliedIconStamp.clear()
+        appliedIconKey.clear()
         appliedIconDrawable.clear()
     }
 
@@ -412,7 +433,11 @@ class SettingsAboutDevice : HookFeature {
     // ---------------------------------------------------------------- 还原
 
     private fun restoreAll(decor: View) {
-        if (originalText.isEmpty() && originalDrawable.isEmpty() && !brandHidden) return
+        if (originalText.isEmpty() && originalDrawable.isEmpty() &&
+            originalWordmarkVisibility.isEmpty() && !brandHidden
+        ) {
+            return
+        }
         val previous = config
         config = null // 先关掉替换，免得还原时又被自己的 hook 改写
         originalText.forEach { (view, text) ->
@@ -421,6 +446,9 @@ class SettingsAboutDevice : HookFeature {
         originalDrawable.forEach { (view, drawable) ->
             runCatching { view.setImageDrawable(drawable) }
         }
+        originalWordmarkVisibility.forEach { (view, visibility) ->
+            runCatching { view.visibility = visibility }
+        }
         runCatching {
             if (!brandHidden) return@runCatching
             val image = Views.findById(decor, idOf(ID_MODEL_IMG))
@@ -428,7 +456,8 @@ class SettingsAboutDevice : HookFeature {
         }
         originalText.clear()
         originalDrawable.clear()
-        appliedIconStamp.clear()
+        originalWordmarkVisibility.clear()
+        appliedIconKey.clear()
         appliedIconDrawable.clear()
         brandHidden = false
         if (previous != null) DeviceSource.invalidate()
