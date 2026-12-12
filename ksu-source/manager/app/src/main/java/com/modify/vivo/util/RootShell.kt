@@ -48,7 +48,14 @@ object RootShell {
     fun execAll(cmd: String): Pair<Boolean, List<String>> = runCatching {
         val out = ArrayList<String>()
         val err = ArrayList<String>()
-        val ok = get().newJob().add(cmd).to(out, err).exec()
+        // libsu 各版本 exec() 的返回类型不一样（Boolean / Int），这里统一收成 Any? 再判
+        val rc: Any? = get().newJob().add(cmd).to(out, err).exec()
+        val ok = when (rc) {
+            is Boolean -> rc
+            is Int -> rc == 0
+            is Long -> rc == 0L
+            else -> true
+        }
         ok to (out + err)
     }.getOrElse {
         Log.w(TAG, "execAll failed: $cmd", it)
