@@ -35,6 +35,16 @@ data class SettingsUiState(
     val noShot: Boolean = false,
     val blockUpdater: Boolean = false,
     val allPaused: Boolean = false,
+
+    // ---- 系统升级区（这两项真的会动系统，见 com.modify.vivo.ota）----
+    /** 「禁止升级」正在执行脚本 / 断网 / 恢复联网 */
+    val blockUpdaterBusy: Boolean = false,
+    /** 「禁止升级」上次执行结果（显示在开关下方） */
+    val blockUpdaterNote: String = "",
+    /** 「伪系统最高版本」正在刷入模块 */
+    val otaModuleBusy: Boolean = false,
+    /** 「伪系统最高版本」上次执行结果 */
+    val otaModuleNote: String = "",
 )
 
 @Immutable
@@ -45,4 +55,21 @@ data class SettingsScreenActions(
     val onSetNoShot: (Boolean) -> Unit,
     val onSetBlockUpdater: (Boolean) -> Unit,
     val onSetAllPaused: (Boolean) -> Unit,
+    /** 把内置的「伪系统最高版本」模块刷进 /data/adb/modules */
+    val onInstallOtaModule: () -> Unit,
 )
+
+/** 「禁止升级」那行的副标题（两套 UI 共用，避免文案分叉） */
+internal fun blockUpdaterSummary(state: SettingsUiState): String = when {
+    state.blockUpdaterBusy -> "正在处理…"
+    state.blockUpdater -> state.blockUpdaterNote.ifBlank { "更新器 / 设置已断网" }
+    state.blockUpdaterNote.isNotBlank() -> state.blockUpdaterNote
+    else -> "清更新提醒与红点，并断掉升级器网络"
+}
+
+/** 「伪系统最高版本」那行的副标题（两套 UI 共用） */
+internal fun otaModuleSummary(state: SettingsUiState): String = when {
+    state.otaModuleBusy -> "正在刷入模块…"
+    state.otaModuleNote.isNotBlank() -> state.otaModuleNote
+    else -> "刷入模块把系统版本伪装成最高版本，软重启后生效"
+}

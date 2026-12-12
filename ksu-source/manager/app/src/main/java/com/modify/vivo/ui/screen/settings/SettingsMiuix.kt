@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.modify.vivo.R
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.theme.LocalEnableBlur
@@ -41,6 +43,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -116,7 +119,7 @@ fun SettingPagerMiuix(
                             )
                             SwitchPreference(
                                 title = "禁止升级",
-                                summary = "断掉升级器网络",
+                                summary = blockUpdaterSummary(uiState),
                                 startAction = {
                                     Icon(
                                         Icons.Rounded.SystemUpdateAlt,
@@ -127,6 +130,19 @@ fun SettingPagerMiuix(
                                 },
                                 checked = uiState.blockUpdater,
                                 onCheckedChange = actions.onSetBlockUpdater,
+                            )
+                            ArrowPreference(
+                                title = "伪系统最高版本",
+                                summary = otaModuleSummary(uiState),
+                                startAction = {
+                                    Icon(
+                                        Icons.Rounded.Build,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        contentDescription = null,
+                                        tint = colorScheme.onBackground,
+                                    )
+                                },
+                                onClick = actions.onInstallOtaModule,
                             )
                             SwitchPreference(
                                 title = "暂停全部注入",
@@ -155,6 +171,26 @@ fun SettingPagerMiuix(
                                 },
                                 onClick = { runCatching { SettingsLauncher.open(context) } },
                             )
+                        }
+
+                        // ---------------- 系统升级区的执行结果（有才显示）
+                        val otaNotes = ArrayList<String>()
+                        if (uiState.blockUpdaterNote.isNotBlank()) otaNotes.add(uiState.blockUpdaterNote)
+                        if (uiState.otaModuleNote.isNotBlank()) otaNotes.add(uiState.otaModuleNote)
+                        if (otaNotes.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                            ) {
+                                otaNotes.forEach { note ->
+                                    Text(
+                                        text = note,
+                                        fontSize = 12.sp,
+                                        color = colorScheme.onBackground.copy(alpha = 0.6f),
+                                    )
+                                }
+                            }
                         }
 
                         // ---------------- 板块 2

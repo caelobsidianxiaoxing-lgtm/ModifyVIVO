@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -29,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.modify.vivo.R
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.component.material.ExpressiveScaffold
@@ -82,9 +85,19 @@ fun SettingPagerMaterial(
                     SegmentedSwitchItem(
                         icon = Icons.Rounded.SystemUpdateAlt,
                         title = "禁止升级",
-                        summary = "断掉升级器网络",
+                        summary = blockUpdaterSummary(uiState),
                         checked = uiState.blockUpdater,
                         onCheckedChange = actions.onSetBlockUpdater,
+                    )
+                }, {
+                    SegmentedListItem(
+                        onClick = actions.onInstallOtaModule,
+                        headlineContent = { Text("伪系统最高版本") },
+                        supportingContent = { Text(otaModuleSummary(uiState)) },
+                        leadingContent = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                        trailingContent = {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        },
                     )
                 }, {
                     SegmentedSwitchItem(
@@ -106,6 +119,23 @@ fun SettingPagerMaterial(
                     )
                 }),
             )
+
+            // 系统升级区的执行结果（有才显示）
+            val otaNotes = ArrayList<String>()
+            if (uiState.blockUpdaterNote.isNotBlank()) otaNotes.add(uiState.blockUpdaterNote)
+            if (uiState.otaModuleNote.isNotBlank()) otaNotes.add(uiState.otaModuleNote)
+            if (otaNotes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    otaNotes.forEach { note ->
+                        Text(
+                            text = note,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
 
             SegmentedColumn(
                 content = listOf({

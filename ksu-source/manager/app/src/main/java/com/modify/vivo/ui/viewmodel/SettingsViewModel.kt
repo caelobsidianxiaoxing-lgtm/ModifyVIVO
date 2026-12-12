@@ -1,12 +1,21 @@
 package com.modify.vivo.ui.viewmodel
 
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.modify.vivo.appCtx
 import com.modify.vivo.data.repository.SettingsRepository
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
+import com.modify.vivo.ota.OtaBlockUpdater
+import com.modify.vivo.ota.OtaModuleInstaller
+import com.modify.vivo.ota.OtaStore
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.screen.settings.SettingsUiState
 import com.modify.vivo.ui.theme.ColorMode
@@ -47,7 +56,24 @@ class SettingsViewModel : ViewModel() {
         noShot = repo.uiNoShot,
         blockUpdater = repo.uiBlockUpdater,
         allPaused = repo.uiAllPaused,
+        blockUpdaterNote = if (repo.uiBlockUpdater) BLOCK_ON_NOTE else "",
+        otaModuleNote = moduleNote(),
     )
+
+    /** 「上次刷入」的提示（从存储读，不进 root，避免每次开设置页就弹授权） */
+    private fun moduleNote(): String {
+        val version = OtaStore.moduleVersion(appCtx)
+        if (version.isBlank()) return ""
+        val time = OtaStore.moduleInstalledAt(appCtx)
+        val stamp = if (time > 0L) {
+            java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(time))
+        } else {
+            ""
+        }
+        val tail = if (stamp.isNotEmpty()) "（" + stamp + "）" else ""
+        return "已刷入 v" + version + tail + "，软重启后生效"
+    }
 
     // ------------------------------------------------------------ 界面风格 / 主题
 
@@ -188,13 +214,87 @@ class SettingsViewModel : ViewModel() {
         _uiState.update { it.copy(noShot = value) }
     }
 
-    fun setBlockUpdater(value: Boolean) {
-        repo.uiBlockUpdater = value
-        _uiState.update { it.copy(blockUpdater = value) }
-    }
-
     fun setAllPaused(value: Boolean) {
         repo.uiAllPaused = value
         _uiState.update { it.copy(allPaused = value) }
+    }
+
+    // ------------------------------------------------------------ 系统升级（真的动系统）
+
+    /**
+     * 「禁止升级」开关。
+     *
+     * 开：跑 clear-all.sh（清提醒 + 清桌面红点）→ 断掉更新器 / 设置的网络
+     * 关：把我们自己插进去的断网规则删掉 → 恢复联网
+     *
+     * 失败时开关**弹回原位**，不让界面和系统状态对不上。
+     */
+    fun setBlockUpdater(value: Boolean) {
+        if (_uiState.value.blockUpdaterBusy) return
+        _uiState.update {
+            it.copy(
+                blockUpdater = value,
+                blockUpdaterBusy = true,
+                blockUpdaterNote = if (value) "正在清除提醒并断网…" else "正在恢复联网…",
+            )
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (value) OtaBlockUpdater.enable(appCtx) else OtaBlockUpdater.disable(appCtx)
+            }
+            val effective = if (result.ok) value else !value
+            repo.uiBlockUpdater = effective
+            _uiState.update {
+                it.copy(
+                    blockUpdater = effective,
+                    blockUpdaterBusy = false,
+                    blockUpdaterNote = result.message,
+                )
+            }
+            if (!result.ok) toast(result.message)
+        }
+    }
+
+    /** 「伪系统最高版本」：把内置模块刷进 `/data/adb/modules`，成功后提示软重启 */
+    fun installOtaModule() {
+        if (_uiState.value.otaModuleBusy) return
+        _uiState.update { it.copy(otaModuleBusy = true, otaModuleNote = "正在刷入模块…") }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { OtaModuleInstaller.install(appCtx) }
+            _uiState.update {
+                it.copy(
+                    otaModuleBusy = false,
+                    otaModuleNote = result.message,
+                )
+            }
+            toast(if (result.ok) "请进行软重启" else result.message)
+        }
+    }
+
+    // ------------------------------------------------------------ 杂项
+
+    /**
+     * 进设置页时的自检：重启后 iptables 规则会丢，开关却还是「开」。
+     * 丢了就**只补规则**（不重跑脚本、不再重启桌面），并把提示写到状态行。
+     */
+    fun checkOtaState() {
+        if (!repo.uiBlockUpdater || _uiState.value.blockUpdaterBusy) return
+        viewModelScope.launch {
+            val alive = withContext(Dispatchers.IO) { OtaBlockUpdater.isEffective(appCtx) }
+            if (alive) return@launch
+            val result = withContext(Dispatchers.IO) { OtaBlockUpdater.reassert(appCtx) }
+            if (result.message.isNotBlank()) {
+                _uiState.update { it.copy(blockUpdaterNote = result.message) }
+            }
+        }
+    }
+
+    private fun toast(message: String) {
+        runCatching { Toast.makeText(appCtx, message, Toast.LENGTH_LONG).show() }
+    }
+
+    private companion object {
+        /** 开关是「开」时设置页显示的那句话 */
+        const val BLOCK_ON_NOTE = "更新提醒已清、更新器/设置已断网（关掉开关即恢复）"
     }
 }

@@ -36,6 +36,25 @@ object RootShell {
     fun execOk(cmd: String): Boolean =
         runCatching { ShellUtils.fastCmdResult(get(), cmd) }.getOrDefault(false)
 
+    /**
+     * 跑一条可能耗时较久的命令：**等它真的结束**，收集全部输出行。
+     *
+     * [exec] 用的 `fastCmd` 只拿第一行，而清角标 / 刷模块这类脚本要看完整输出
+     * 和「有没有 MVIVO_OK」，所以单开一个入口。
+     * libsu 的 Job 会阻塞到命令结束 —— 调用方负责放到 IO 线程（别在主线程调）。
+     *
+     * @return (退出码是否 0, 标准输出 + 标准错误的全部行)
+     */
+    fun execAll(cmd: String): Pair<Boolean, List<String>> = runCatching {
+        val out = ArrayList<String>()
+        val err = ArrayList<String>()
+        val ok = get().newJob().add(cmd).to(out, err).exec()
+        ok to (out + err)
+    }.getOrElse {
+        Log.w(TAG, "execAll failed: $cmd", it)
+        false to emptyList()
+    }
+
     /** 跑一条命令，返回非空行列表 */
     fun execLines(cmd: String): List<String> = exec(cmd)
         .lineSequence()

@@ -4,6 +4,15 @@
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
+    <!--
+        包可见性：Android 11+ 默认看不到别的应用。
+        「禁止升级」要查这两个包的 uid（断网）和是否安装，所以显式声明。
+    -->
+    <queries>
+        <package android:name="com.android.settings" />
+        <package android:name="com.bbk.updater" />
+    </queries>
+
     <application
         android:name=".ModifyVivoApplication"
         android:allowBackup="true"

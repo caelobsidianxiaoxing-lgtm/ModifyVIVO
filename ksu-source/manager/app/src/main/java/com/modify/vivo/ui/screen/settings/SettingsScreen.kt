@@ -1,6 +1,7 @@
 package com.modify.vivo.ui.screen.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,6 +20,9 @@ fun SettingPager(
     val viewModel = viewModel<SettingsViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // 重启后 iptables 规则会丢：进页面时自检一次（开关是开的才查）
+    LaunchedEffect(Unit) { viewModel.checkOtaState() }
+
     val actions = SettingsScreenActions(
         onSetUiModeIndex = viewModel::setUiModeIndex,
         onOpenTheme = { navigator.push(Route.ColorPalette) },
@@ -26,6 +30,7 @@ fun SettingPager(
         onSetNoShot = viewModel::setNoShot,
         onSetBlockUpdater = viewModel::setBlockUpdater,
         onSetAllPaused = viewModel::setAllPaused,
+        onInstallOtaModule = viewModel::installOtaModule,
     )
 
     when (LocalUiMode.current) {
