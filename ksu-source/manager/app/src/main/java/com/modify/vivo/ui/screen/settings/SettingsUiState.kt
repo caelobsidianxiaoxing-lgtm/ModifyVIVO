@@ -45,6 +45,8 @@ data class SettingsUiState(
     val otaModuleBusy: Boolean = false,
     /** 「伪系统最高版本」上次执行结果 */
     val otaModuleNote: String = "",
+    /** 磁盘上确实装着模块（决定要不要显示「卸载模块」那一行） */
+    val otaModuleInstalled: Boolean = false,
 )
 
 @Immutable
@@ -57,6 +59,8 @@ data class SettingsScreenActions(
     val onSetAllPaused: (Boolean) -> Unit,
     /** 把内置的「伪系统最高版本」模块刷进 /data/adb/modules */
     val onInstallOtaModule: () -> Unit,
+    /** 把已装的模块挪出 /data/adb/modules（等于卸载） */
+    val onUninstallOtaModule: () -> Unit,
 )
 
 /** 「禁止升级」那行的副标题（两套 UI 共用，避免文案分叉；详细结果走 Toast） */

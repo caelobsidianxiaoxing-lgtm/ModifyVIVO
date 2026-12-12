@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -119,6 +120,23 @@ fun SettingPagerMaterial(
                     )
                 }),
             )
+
+            // 卸载模块：只有磁盘上真装着才显示（紧跟上面那张卡）
+            if (uiState.otaModuleInstalled) {
+                SegmentedColumn(
+                    content = listOf({
+                        SegmentedListItem(
+                            onClick = actions.onUninstallOtaModule,
+                            headlineContent = { Text("卸载模块") },
+                            supportingContent = { Text("从 KSU 移出（重启后版本号恢复）") },
+                            leadingContent = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                            trailingContent = {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            },
+                        )
+                    }),
+                )
+            }
 
             // 系统升级区：只留一行小字提醒（详细结果走 Toast）
             Text(

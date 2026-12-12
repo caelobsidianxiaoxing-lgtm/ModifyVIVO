@@ -108,6 +108,12 @@ MODDIR="$MODDIR" VIVO_CONFIG_BACKEND=file sh -c '
 
 [ -s "$MODDIR/system.prop" ] || fail "system.prop 为空，模块不会生效" 15
 
+# 署名：把打包时的占位名换成实际作者（refresh_description 只改 description，author 不动）
+if grep -q '你的名字' "$MODDIR/module.prop" 2>/dev/null; then
+  sed -i 's/移植：你的名字\/ID/移植：小星/g; s/你的名字\/ID/小星/g' "$MODDIR/module.prop" 2>/dev/null
+  echo "已替换署名为：移植：小星"
+fi
+
 # KSU 的停用 / 卸载标记：新装就是启用状态
 rm -f "$MODDIR/disable" "$MODDIR/remove" 2>/dev/null
 

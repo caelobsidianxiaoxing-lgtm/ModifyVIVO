@@ -5,8 +5,8 @@ import android.content.Context
 /**
  * 「系统升级」两项功能的状态存储（只落 App 自己的 SharedPreferences，全部 commit()）。
  *
- * 「禁止升级」要记住的是**断网规则本身**：开关关掉、或下次启动自检时，
- * 必须能精确地把当初插进去的那几条 iptables 规则删掉，而不是清空别人的规则。
+ * 「禁止升级」要记住的是**改动本身**：开关关掉、或重启后自检时，
+ * 必须能精确恢复（`pm enable/unsuspend` + 逐条删 iptables 规则），而不是清空别人的规则。
  */
 internal object OtaStore {
 
@@ -14,7 +14,7 @@ internal object OtaStore {
 
     private const val KEY_BLOCKED = "block_enabled"
     private const val KEY_UIDS = "block_uids"
-    private const val KEY_PM_DISABLED = "block_pm_disabled"
+    private const val KEY_UPDATER_MODE = "block_updater_mode"
 
     private const val KEY_MODULE_ID = "module_id"
     private const val KEY_MODULE_VERSION = "module_version"
@@ -34,14 +34,15 @@ internal object OtaStore {
             .mapNotNull { it.trim().toIntOrNull() }
             .distinct()
 
-    /** 是否动过「禁用更新器」这条兜底路径 */
-    fun isPmDisabled(context: Context): Boolean = prefs(context).getBoolean(KEY_PM_DISABLED, false)
+    /** 更新器被怎么处理了："" / "disabled" / "suspended" */
+    fun updaterMode(context: Context): String =
+        prefs(context).getString(KEY_UPDATER_MODE, "").orEmpty()
 
-    fun saveBlocked(context: Context, uids: List<Int>, pmDisabled: Boolean) {
+    fun saveBlocked(context: Context, uids: List<Int>, updaterMode: String) {
         prefs(context).edit()
             .putBoolean(KEY_BLOCKED, true)
             .putString(KEY_UIDS, uids.distinct().joinToString(","))
-            .putBoolean(KEY_PM_DISABLED, pmDisabled)
+            .putString(KEY_UPDATER_MODE, updaterMode)
             .commit()
     }
 
@@ -49,15 +50,17 @@ internal object OtaStore {
         prefs(context).edit()
             .putBoolean(KEY_BLOCKED, false)
             .putString(KEY_UIDS, "")
-            .putBoolean(KEY_PM_DISABLED, false)
+            .putString(KEY_UPDATER_MODE, "")
             .commit()
     }
 
     // ------------------------------------------------------------ 伪系统最高版本
 
-    fun moduleVersion(context: Context): String = prefs(context).getString(KEY_MODULE_VERSION, "").orEmpty()
+    fun moduleVersion(context: Context): String =
+        prefs(context).getString(KEY_MODULE_VERSION, "").orEmpty()
 
-    fun moduleId(context: Context): String = prefs(context).getString(KEY_MODULE_ID, "").orEmpty()
+    fun moduleId(context: Context): String =
+        prefs(context).getString(KEY_MODULE_ID, "").orEmpty()
 
     fun moduleInstalledAt(context: Context): Long = prefs(context).getLong(KEY_MODULE_TIME, 0L)
 
@@ -66,6 +69,15 @@ internal object OtaStore {
             .putString(KEY_MODULE_ID, id)
             .putString(KEY_MODULE_VERSION, version)
             .putLong(KEY_MODULE_TIME, System.currentTimeMillis())
+            .commit()
+    }
+
+    /** 卸载后清掉记录（界面上"已安装"判断走磁盘，这里只清我们自己记的版本/时间） */
+    fun clearModule(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_MODULE_ID, "")
+            .putString(KEY_MODULE_VERSION, "")
+            .putLong(KEY_MODULE_TIME, 0L)
             .commit()
     }
 }

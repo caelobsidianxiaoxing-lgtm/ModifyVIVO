@@ -20,8 +20,11 @@ fun SettingPager(
     val viewModel = viewModel<SettingsViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // 重启后 iptables 规则会丢：进页面时自检一次（开关是开的才查）
-    LaunchedEffect(Unit) { viewModel.checkOtaState() }
+    // 进页面做两个自检：① 重启后 iptables 规则会丢（开关是开的才查）② KSU 里到底有没有模块
+    LaunchedEffect(Unit) {
+        viewModel.checkOtaState()
+        viewModel.checkOtaModule()
+    }
 
     val actions = SettingsScreenActions(
         onSetUiModeIndex = viewModel::setUiModeIndex,
@@ -31,6 +34,7 @@ fun SettingPager(
         onSetBlockUpdater = viewModel::setBlockUpdater,
         onSetAllPaused = viewModel::setAllPaused,
         onInstallOtaModule = viewModel::installOtaModule,
+        onUninstallOtaModule = viewModel::uninstallOtaModule,
     )
 
     when (LocalUiMode.current) {

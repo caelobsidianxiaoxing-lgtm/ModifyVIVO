@@ -15,7 +15,6 @@ import com.modify.vivo.data.repository.SettingsRepository
 import com.modify.vivo.data.repository.SettingsRepositoryImpl
 import com.modify.vivo.ota.OtaBlockUpdater
 import com.modify.vivo.ota.OtaModuleInstaller
-import com.modify.vivo.ota.OtaStore
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.screen.settings.SettingsUiState
 import com.modify.vivo.ui.theme.ColorMode
@@ -57,23 +56,9 @@ class SettingsViewModel : ViewModel() {
         blockUpdater = repo.uiBlockUpdater,
         allPaused = repo.uiAllPaused,
         blockUpdaterNote = if (repo.uiBlockUpdater) BLOCK_ON_NOTE else "",
-        otaModuleNote = moduleNote(),
+        // 模块状态一律以磁盘为准，等 checkOtaModule() 检测回来再填（不拿上次的记录冒充）
+        otaModuleNote = "",
     )
-
-    /** 「上次刷入」的提示（从存储读，不进 root，避免每次开设置页就弹授权） */
-    private fun moduleNote(): String {
-        val version = OtaStore.moduleVersion(appCtx)
-        if (version.isBlank()) return ""
-        val time = OtaStore.moduleInstalledAt(appCtx)
-        val stamp = if (time > 0L) {
-            java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
-                .format(java.util.Date(time))
-        } else {
-            ""
-        }
-        val tail = if (stamp.isNotEmpty()) "（" + stamp + "）" else ""
-        return "已刷入 v" + version + tail + "，软重启后生效"
-    }
 
     // ------------------------------------------------------------ 界面风格 / 主题
 
@@ -265,7 +250,11 @@ class SettingsViewModel : ViewModel() {
             val result = withContext(Dispatchers.IO) { OtaModuleInstaller.install(appCtx) }
             if (result.ok) {
                 _uiState.update {
-                    it.copy(otaModuleBusy = false, otaModuleNote = "已刷入 · 请进行软重启")
+                    it.copy(
+                        otaModuleBusy = false,
+                        otaModuleNote = "已刷入 · 请进行软重启",
+                        otaModuleInstalled = true,
+                    )
                 }
                 toast("请进行软重启")
             } else {
@@ -277,6 +266,49 @@ class SettingsViewModel : ViewModel() {
     }
 
     // ------------------------------------------------------------ 杂项
+
+    /**
+     * 进设置页时检测「伪系统最高版本」到底装没装（去 /data/adb/modules 看，不信上次的记录）。
+     * 没装就**什么小字都不显示**。
+     */
+    fun checkOtaModule() {
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { OtaModuleInstaller.detect(appCtx) }
+            val note = when {
+                !state.installed -> ""
+                state.removePending -> "已安装 · 但被标记为重启后删除，请到 KSU 里取消"
+                state.disabled -> "已安装 · 在 KSU 里被停用"
+                else -> "已安装 " + versionLabel(state.version)
+            }
+            _uiState.update { it.copy(otaModuleNote = note, otaModuleInstalled = state.installed) }
+        }
+    }
+
+    /** 「卸载模块」：把 `/data/adb/modules/block_vivo_ota` 挪出去（等于卸载），重启后版本号恢复 */
+    fun uninstallOtaModule() {
+        if (_uiState.value.otaModuleBusy) return
+        val previousNote = _uiState.value.otaModuleNote
+        _uiState.update { it.copy(otaModuleBusy = true, otaModuleNote = "正在卸载…") }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { OtaModuleInstaller.uninstall(appCtx) }
+            if (result.ok) {
+                _uiState.update {
+                    it.copy(otaModuleBusy = false, otaModuleNote = "", otaModuleInstalled = false)
+                }
+                toast(result.message)
+            } else {
+                _uiState.update { it.copy(otaModuleBusy = false, otaModuleNote = previousNote) }
+                toast(result.message)
+            }
+        }
+    }
+
+    /** 版本号别重复加 v（"v1.2" 别再拼成 "vv1.2"） */
+    private fun versionLabel(version: String): String = when {
+        version.isBlank() -> ""
+        version.startsWith("v", ignoreCase = true) -> version
+        else -> "v" + version
+    }
 
     /**
      * 进设置页时的自检：重启后 iptables 规则会丢，开关却还是「开」。
