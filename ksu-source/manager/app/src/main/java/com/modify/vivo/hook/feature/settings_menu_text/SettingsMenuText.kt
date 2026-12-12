@@ -11,6 +11,7 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 
 /**
@@ -45,6 +46,9 @@ class SettingsMenuText : HookFeature {
     private val originalText = WeakHashMap<TextView, CharSequence?>()
     private val originalHint = WeakHashMap<TextView, CharSequence?>()
     private val homeDecorCache = WeakHashMap<View, Boolean>()
+
+    /** 已经挂过的 adapter 实现类（避免重复 hook） */
+    private val hookedAdapterClasses = HashSet<String>()
 
     private var appliedLogged = false
     private var missLogged = false
@@ -117,6 +121,36 @@ class SettingsMenuText : HookFeature {
             )
         }.onFailure { log("setHint 装载失败：$it") }
 
+        // 菜单名很可能是字符串资源：系统用 setText(int) 写，CharSequence 那两个钩子抓不到
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                "android.widget.TextView",
+                loader,
+                "setText",
+                Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        runCatching {
+                            if (!idsReady) return@runCatching
+                            val cfg = config ?: return@runCatching
+                            if (!cfg.enabled) return@runCatching
+                            val view = param.thisObject as? TextView ?: return@runCatching
+                            if (view.id != titleId) return@runCatching
+                            val decor = rootOf(view) ?: return@runCatching
+                            if (!isHomeDecor(decor)) return@runCatching
+                            val resId = param.args.getOrNull(0) as? Int ?: return@runCatching
+                            val original = runCatching { view.context.getString(resId) }.getOrNull()
+                                ?: return@runCatching
+                            val wanted = cfg.home[original] ?: return@runCatching
+                            if (wanted.isBlank() || view.text?.toString() == wanted) return@runCatching
+                            if (!originalText.containsKey(view)) originalText[view] = original
+                            view.text = wanted
+                        }
+                    }
+                },
+            )
+        }.onFailure { log("setText(int) 装载失败：$it") }
+
         installRowBindHooks(loader)
     }
 
@@ -138,37 +172,72 @@ class SettingsMenuText : HookFeature {
     }
 
     /**
-     * 按「行」定位：挂在列表 adapter 的 onBindViewHolder 上，拿到每一行的整块 View。
+     * 按「行」定位：挂到列表 adapter 的**具体实现类**上，拿到每一行的整块 View。
      *
-     * 好处：不只是文字，整行里的任意控件（左侧图标、右侧小字）都能改。
-     * 认是哪一行仍然看行内标题文字，这样行顺序变了也不会改错。
-     * 全部用字符串名 + 反射，不把 recyclerview 加进编译依赖。
+     * ⚠️ 不能直接挂 `RecyclerView$Adapter.onBindViewHolder` —— 它在基类是 **abstract**，
+     * Xposed 会抛 `Cannot hook abstract methods`，钩子根本装不上（真机踩过，表现为"滚动就回原文"）。
+     * 正确做法：hook `RecyclerView.setAdapter`，等真实 adapter 出现后，
+     * 沿它的类继承链找**非抽象**的 onBindViewHolder 实现再挂。
      */
     private fun installRowBindHooks(loader: ClassLoader) {
         runCatching {
-            val adapterClass = XposedHelpers.findClass(
-                "androidx.recyclerview.widget.RecyclerView\$Adapter",
+            val recyclerClass = XposedHelpers.findClass(
+                "androidx.recyclerview.widget.RecyclerView",
                 loader,
             )
             XposedBridge.hookAllMethods(
-                adapterClass,
-                "onBindViewHolder",
+                recyclerClass,
+                "setAdapter",
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
-                            if (!idsReady) return@runCatching
-                            val cfg = config ?: return@runCatching
-                            if (!cfg.enabled) return@runCatching
-                            val holder = param.args.getOrNull(0) ?: return@runCatching
-                            val row = XposedHelpers.getObjectField(holder, "itemView") as? View
-                                ?: return@runCatching
-                            applyHomeRow(cfg, row)
+                            param.args.forEach { arg ->
+                                if (arg != null) hookAdapter(arg)
+                            }
                         }
                     }
                 },
             )
-            log("已挂上列表行绑定 hook（按行定位）")
-        }.onFailure { log("列表行绑定 hook 失败：$it") }
+            log("已挂上 setAdapter（按行定位入口）")
+        }.onFailure { log("setAdapter hook 失败：$it") }
+    }
+
+    /** 沿 adapter 的类继承链，找第一个真有实现的 onBindViewHolder 挂上去 */
+    private fun hookAdapter(adapter: Any) {
+        var clazz: Class<*>? = adapter.javaClass
+        var depth = 0
+        while (clazz != null && depth < MAX_CLASS_DEPTH) {
+            if (hookedAdapterClasses.contains(clazz.name)) return
+            val methods = clazz.declaredMethods.filter { method ->
+                method.name == "onBindViewHolder" &&
+                    !Modifier.isAbstract(method.modifiers) &&
+                    method.parameterCount >= 2
+            }
+            if (methods.isNotEmpty()) {
+                methods.forEach { method ->
+                    runCatching { XposedBridge.hookMethod(method, bindCallback) }
+                }
+                hookedAdapterClasses.add(clazz.name)
+                log("已挂上列表行绑定：" + clazz.name + "（" + methods.size + " 个重载）")
+                return
+            }
+            clazz = clazz.superclass
+            depth++
+        }
+    }
+
+    private val bindCallback = object : XC_MethodHook() {
+        override fun afterHookedMethod(param: MethodHookParam) {
+            runCatching {
+                if (!idsReady) return@runCatching
+                val cfg = config ?: return@runCatching
+                if (!cfg.enabled) return@runCatching
+                val holder = param.args.getOrNull(0) ?: return@runCatching
+                val row = XposedHelpers.getObjectField(holder, "itemView") as? View
+                    ?: return@runCatching
+                applyHomeRow(cfg, row)
+            }
+        }
     }
 
     /** 拿到一整行之后：按行内标题文字找配置，改标题（以后改图标也从这里下手） */
@@ -374,5 +443,8 @@ class SettingsMenuText : HookFeature {
 
         const val MAX_ANCESTOR = 16
         const val RETRY_DELAY_MS = 600L
+
+        /** 沿继承链找 adapter 实现时最多往上找几层 */
+        const val MAX_CLASS_DEPTH = 10
     }
 }

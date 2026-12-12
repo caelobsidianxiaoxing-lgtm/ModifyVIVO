@@ -26,6 +26,7 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import org.json.JSONObject
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 
 /**
@@ -61,6 +62,9 @@ class SettingsMenuIcon : HookFeature {
 
     /** 改名后的新文字 → 原文（来自「基础一级菜单文字」的只读配置，用于反查行身份） */
     private var aliasToOriginal: Map<String, String> = emptyMap()
+
+    /** 已经挂过的 adapter 实现类（避免重复 hook） */
+    private val hookedAdapterClasses = HashSet<String>()
 
     /** adapter 位置 → 原文（兜底：极端情况下按位置认行） */
     private val positionToOriginal = HashMap<Int, String>()
@@ -206,32 +210,73 @@ class SettingsMenuIcon : HookFeature {
         return null
     }
 
-    /** 按行定位：挂列表 adapter 的绑定回调，拿到每一行的整块 View */
+    /**
+     * 按行定位：hook `RecyclerView.setAdapter` → 等真实 adapter 出现 → 沿继承链挂**非抽象**的
+     * `onBindViewHolder`。
+     *
+     * ⚠️ 直接挂 `RecyclerView$Adapter.onBindViewHolder` 会抛
+     * `Cannot hook abstract methods`（基类是抽象方法），钩子压根装不上 ——
+     * 表现就是"一切刷新就回原样"（真机踩过）。
+     */
     private fun installRowBindHooks(loader: ClassLoader) {
         runCatching {
-            val adapterClass = XposedHelpers.findClass(
-                "androidx.recyclerview.widget.RecyclerView\$Adapter",
+            val recyclerClass = XposedHelpers.findClass(
+                "androidx.recyclerview.widget.RecyclerView",
                 loader,
             )
             XposedBridge.hookAllMethods(
-                adapterClass,
-                "onBindViewHolder",
+                recyclerClass,
+                "setAdapter",
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
-                            val cfg = config ?: return@runCatching
-                            if (!cfg.enabled || !idsReady) return@runCatching
-                            val holder = param.args.getOrNull(0) ?: return@runCatching
-                            val row = XposedHelpers.getObjectField(holder, "itemView") as? View
-                                ?: return@runCatching
-                            val position = param.args.getOrNull(1) as? Int ?: -1
-                            applyRow(cfg, row, position)
+                            param.args.forEach { arg ->
+                                if (arg != null) hookAdapter(arg)
+                            }
                         }
                     }
                 },
             )
-            log("已挂上列表行绑定 hook（按行定位）")
-        }.onFailure { log("列表行绑定 hook 失败：$it") }
+            log("已挂上 setAdapter（按行定位入口）")
+        }.onFailure { log("setAdapter hook 失败：$it") }
+    }
+
+    /** 沿 adapter 的类继承链，找第一个真有实现的 onBindViewHolder 挂上去 */
+    private fun hookAdapter(adapter: Any) {
+        var clazz: Class<*>? = adapter.javaClass
+        var depth = 0
+        while (clazz != null && depth < MAX_CLASS_DEPTH) {
+            if (hookedAdapterClasses.contains(clazz.name)) return
+            val methods = clazz.declaredMethods.filter { method ->
+                method.name == "onBindViewHolder" &&
+                    !Modifier.isAbstract(method.modifiers) &&
+                    method.parameterCount >= 2
+            }
+            if (methods.isNotEmpty()) {
+                methods.forEach { method ->
+                    runCatching { XposedBridge.hookMethod(method, bindCallback) }
+                }
+                hookedAdapterClasses.add(clazz.name)
+                log("已挂上列表行绑定：" + clazz.name + "（" + methods.size + " 个重载）")
+                return
+            }
+            clazz = clazz.superclass
+            depth++
+        }
+    }
+
+    private val bindCallback = object : XC_MethodHook() {
+        override fun afterHookedMethod(param: MethodHookParam) {
+            runCatching {
+                val cfg = config ?: return@runCatching
+                if (!cfg.enabled || !idsReady) return@runCatching
+                val holder = param.args.getOrNull(0) ?: return@runCatching
+                val row = XposedHelpers.getObjectField(holder, "itemView") as? View
+                    ?: return@runCatching
+                val position = param.args.getOrNull(1) as? Int ?: -1
+                applyRow(cfg, row, position)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 配置
@@ -602,6 +647,9 @@ class SettingsMenuIcon : HookFeature {
         const val TEXT_PADDING = 6f
         const val TEXT_COLOR = 0xFF8C8C8C.toInt()
         const val RETRY_DELAY_MS = 500L
+
+        /** 沿继承链找 adapter 实现时最多往上找几层 */
+        const val MAX_CLASS_DEPTH = 10
 
         /** 从图标/箭头往上找"行"时最多上几层 */
         const val MAX_ANCESTOR = 8
