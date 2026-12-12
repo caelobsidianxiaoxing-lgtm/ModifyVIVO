@@ -352,7 +352,8 @@ class SettingsMenuIcon : HookFeature {
 
         (Views.findById(row, ICON_ID) as? ImageView)?.let { icon ->
             if (item.leftStamp <= 0L) {
-                restore(icon, original)
+                // 左图标每行都不一样：行对不上就不能还原（否则会把上一行的图写过来）
+                restore(icon, original, restoreStale = false)
             } else {
                 applyWanted(icon, buildLeft(icon, index, item, original), original)
             }
@@ -361,7 +362,9 @@ class SettingsMenuIcon : HookFeature {
         if (arrowId != 0) {
             (Views.findById(row, arrowId) as? ImageView)?.let { arrow ->
                 if (!MenuIconStore.hasArrow(original)) {
-                    restore(arrow, original)
+                    // 箭头是系统同一张静态图（每行一样）：行对不上也照样还原，
+                    // 否则被我们改过的箭头会跟着复用的 View 跑到别的行上（真机踩过）
+                    restore(arrow, original, restoreStale = true)
                     return@let
                 }
                 val wanted = when (item.arrowMode) {
@@ -666,9 +669,9 @@ class SettingsMenuIcon : HookFeature {
      * ★ 行不对（控件被列表复用去显示别的行）就**什么都不做**、只丢掉记录 ——
      * 否则会把上一行的原图写到别的行上（真机踩过：底部行冒出最上面那行的系统图标）。
      */
-    private fun restore(view: ImageView, rowKey: String) {
+    private fun restore(view: ImageView, rowKey: String, restoreStale: Boolean = false) {
         val record = applied[view] ?: return
-        if (record.rowKey != rowKey) {
+        if (record.rowKey != rowKey && !restoreStale) {
             applied.remove(view)
             return
         }

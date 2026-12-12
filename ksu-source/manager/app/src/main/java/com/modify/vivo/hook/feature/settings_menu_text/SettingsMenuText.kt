@@ -47,6 +47,9 @@ class SettingsMenuText : HookFeature {
     private val originalHint = WeakHashMap<TextView, CharSequence?>()
     private val homeDecorCache = WeakHashMap<View, Boolean>()
 
+    /** 已确认为「首页菜单标题」的控件（滚出屏幕/脱离树也认，防止原文闪出来） */
+    private val homeTitles = WeakHashMap<TextView, Boolean>()
+
     /** 已经挂过的 adapter 实现类（避免重复 hook） */
     private val hookedAdapterClasses = HashSet<String>()
 
@@ -108,6 +111,30 @@ class SettingsMenuText : HookFeature {
                 TextView.BufferType::class.java,
                 textHook,
             )
+            // 还有一条 vivo 常用的重载：setText(text, type, notifyBefore)
+            XposedHelpers.findAndHookMethod(
+                "android.widget.TextView",
+                loader,
+                "setText",
+                CharSequence::class.java,
+                TextView.BufferType::class.java,
+                Boolean::class.javaPrimitiveType,
+                textHook,
+            )
+            // char[] 版本：参数没法直接换，事后按映射补一次
+            XposedHelpers.findAndHookMethod(
+                "android.widget.TextView",
+                loader,
+                "setText",
+                CharArray::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        runCatching { fixTextAfter(param.thisObject as? TextView) }
+                    }
+                },
+            )
         }.onFailure { log("setText 装载失败：$it") }
 
         // 搜索框的「搜索设置项」是 hint，不是 text
@@ -128,26 +155,15 @@ class SettingsMenuText : HookFeature {
                 loader,
                 "setText",
                 Int::class.javaPrimitiveType,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        runCatching {
-                            if (!idsReady) return@runCatching
-                            val cfg = config ?: return@runCatching
-                            if (!cfg.enabled) return@runCatching
-                            val view = param.thisObject as? TextView ?: return@runCatching
-                            if (view.id != titleId) return@runCatching
-                            val decor = rootOf(view) ?: return@runCatching
-                            if (!isHomeDecor(decor)) return@runCatching
-                            val resId = param.args.getOrNull(0) as? Int ?: return@runCatching
-                            val original = runCatching { view.context.getString(resId) }.getOrNull()
-                                ?: return@runCatching
-                            val wanted = cfg.home[original] ?: return@runCatching
-                            if (wanted.isBlank() || view.text?.toString() == wanted) return@runCatching
-                            if (!originalText.containsKey(view)) originalText[view] = original
-                            view.text = wanted
-                        }
-                    }
-                },
+                intTextHook,
+            )
+            XposedHelpers.findAndHookMethod(
+                "android.widget.TextView",
+                loader,
+                "setText",
+                Int::class.javaPrimitiveType,
+                TextView.BufferType::class.java,
+                intTextHook,
             )
         }.onFailure { log("setText(int) 装载失败：$it") }
 
@@ -267,12 +283,14 @@ class SettingsMenuText : HookFeature {
         }
     }
 
-    /** 拿到一整行之后：按行内标题文字找配置，改标题（以后改图标也从这里下手） */
+    /** 拿到一整行之后：按行内标题文字找配置，改标题 */
     private fun applyHomeRow(cfg: MenuTextSource.Config, row: View) {
         if (titleId == 0) return
         val decor = rootOf(row) ?: return
         if (!isHomeDecor(decor)) return
         val title = Views.findById(row, titleId) as? TextView ?: return
+        // 记成"首页标题控件"：之后即使它暂时从树上摘掉（滚动中），也照样能替换
+        homeTitles[title] = true
         val original = title.text?.toString().orEmpty()
         if (original.isBlank()) return
         val wanted = cfg.home[original]?.takeIf { it.isNotBlank() && it != original } ?: return
@@ -282,6 +300,55 @@ class SettingsMenuText : HookFeature {
         if (!appliedLogged) {
             appliedLogged = true
             log("按行替换文字：" + original + " → " + wanted)
+        }
+    }
+
+    /**
+     * 这个 TextView 是不是首页的菜单标题。
+     *
+     * ★ 光看 decor 不够：快速滚动时控件可能短暂从树上摘下来（root 不再是首页），
+     * 那时 decor 判定会失败 → 原文直接显示出来（用户看到的"文字还是会变"）。
+     * 所以先在绑定时把标题控件记进 [homeTitles]，之后即使脱离树也认。
+     */
+    private fun isHomeTitle(view: TextView): Boolean {
+        if (view.id != titleId) return false
+        if (homeTitles.containsKey(view)) return true
+        val decor = rootOf(view) ?: return false
+        if (!isHomeDecor(decor)) return false
+        homeTitles[view] = true
+        return true
+    }
+
+    /** char[] / int 这类没法换参数的路径：事后按映射补一次 */
+    private fun fixTextAfter(view: TextView?) {
+        if (view == null || !idsReady) return
+        val cfg = config ?: return
+        if (!cfg.enabled) return
+        if (!isHomeTitle(view)) return
+        val current = view.text?.toString().orEmpty()
+        if (current.isBlank()) return
+        val wanted = cfg.home[current]?.takeIf { it.isNotBlank() && it != current } ?: return
+        if (!originalText.containsKey(view)) originalText[view] = current
+        view.text = wanted
+    }
+
+    /** setText(resId) / setText(resId, type)：先按映射改，改不了再事后补 */
+    private val intTextHook = object : XC_MethodHook() {
+        override fun afterHookedMethod(param: MethodHookParam) {
+            runCatching {
+                if (!idsReady) return@runCatching
+                val cfg = config ?: return@runCatching
+                if (!cfg.enabled) return@runCatching
+                val view = param.thisObject as? TextView ?: return@runCatching
+                if (!isHomeTitle(view)) return@runCatching
+                val resId = param.args.getOrNull(0) as? Int ?: return@runCatching
+                val original = runCatching { view.context.getString(resId) }.getOrNull()
+                    ?: view.text?.toString() ?: return@runCatching
+                val wanted = cfg.home[original] ?: return@runCatching
+                if (wanted.isBlank() || view.text?.toString() == wanted) return@runCatching
+                if (!originalText.containsKey(view)) originalText[view] = original
+                view.text = wanted
+            }
         }
     }
 
@@ -368,16 +435,18 @@ class SettingsMenuText : HookFeature {
     // ---------------------------------------------------------------- 匹配
 
     private fun resolve(cfg: MenuTextSource.Config, view: TextView, original: String): String? {
-        val decor = rootOf(view) ?: return null
-        val home = isHomeDecor(decor)
-        // 一级菜单：只在设置首页、只认标题那个 TextView
-        if (idOfTitle() != 0 && view.id == titleId && home) {
+        val decor = rootOf(view)
+        val home = if (decor != null) isHomeDecor(decor) else false
+        // 一级菜单：只认首页那个标题 TextView（脱离树的也认，见 isHomeTitle）
+        if (isHomeTitle(view)) {
             cfg.home[original]?.let { if (it.isNotBlank() && it != original) return it }
         }
         // 左上角大标题（首页才动）
         if (home && toolbarTitleId != 0 && view.id == toolbarTitleId && cfg.toolbarTitle.isNotBlank()) {
             if (cfg.toolbarTitle != original) return cfg.toolbarTitle
         }
+        // 页面标题只在这一页有用；后面 extras 判断要用
+        if (decor == null) return null
         // 添加条目：原文匹配 + 页面标题匹配
         for (extra in cfg.extras) {
             if (extra.from != original) continue
@@ -388,7 +457,6 @@ class SettingsMenuText : HookFeature {
         return null
     }
 
-    private fun idOfTitle(): Int = titleId
 
     /** 当前页面是不是设置首页：首页里有 #dashboard_container */
     private fun isHomeDecor(decor: View): Boolean {
