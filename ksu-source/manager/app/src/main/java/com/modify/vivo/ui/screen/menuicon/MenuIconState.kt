@@ -86,6 +86,12 @@ class MenuIconState(
         config = config.withItem(original, item.copy(arrowShape = shape))
     }
 
+    /** 箭头图标大小（% of 行高，50–160） */
+    fun applyArrowScale(original: String, value: Int) {
+        val item = config.itemOf(original)
+        config = config.withItem(original, item.copy(arrowScale = value.coerceIn(40, 100)))
+    }
+
     // ------------------------------------------------------------ 选图
 
     fun beginPick(original: String, isArrow: Boolean) {

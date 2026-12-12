@@ -24,10 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +39,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.modify.vivo.menuicon.MenuIconStore
 import com.modify.vivo.ui.component.material.ExpressiveScaffold
 import com.modify.vivo.ui.component.material.TonalCard
@@ -280,6 +284,31 @@ private fun ItemCardMaterial(
                             state.applyArrowShape(original, MenuIconStore.SHAPE_CIRCLE)
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "大小",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = item.arrowScale.toString() + "%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val sizeState = rememberSliderState(
+                        value = item.arrowScale.toFloat(),
+                        trackRange = 40f..100f,
+                    )
+                    LaunchedEffect(sizeState.value.roundToInt()) {
+                        state.applyArrowScale(original, sizeState.value.roundToInt())
+                    }
+                    Slider(state = sizeState, modifier = Modifier.fillMaxWidth())
                 }
             }
         }

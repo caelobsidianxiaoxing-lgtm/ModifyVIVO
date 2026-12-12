@@ -81,6 +81,8 @@ object MenuIconStore {
         val leftShape: String = SHAPE_SQUARE,
         /** 箭头图标形状：方形 / 圆角 / 圆形 */
         val arrowShape: String = SHAPE_SQUARE,
+        /** 箭头图标大小（% of 行高，默认 100） */
+        val arrowScale: Int = 100,
     ) {
         /**
          * 只有「什么都没设」才丢。
@@ -190,7 +192,8 @@ object MenuIconStore {
                     .put("left", item.leftStamp)
                     .put("arrow", item.arrowStamp)
                     .put("shape", item.leftShape)
-                    .put("arrowShape", item.arrowShape),
+                    .put("arrowShape", item.arrowShape)
+                    .put("arrowScale", item.arrowScale),
             )
         }
         JSONObject().put("items", items).toString()
@@ -211,6 +214,7 @@ object MenuIconStore {
                         arrowStamp = item.optLong("arrow"),
                         leftShape = item.optString("shape").ifBlank { SHAPE_SQUARE },
                         arrowShape = item.optString("arrowShape").ifBlank { SHAPE_SQUARE },
+                        arrowScale = item.optInt("arrowScale", 100).coerceIn(40, 100),
                     )
                     if (!parsed.isEmpty()) items[original] = parsed
                 }

@@ -26,6 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.modify.vivo.menuicon.MenuIconStore
 import com.modify.vivo.ui.navigation3.LocalNavigator
 import com.modify.vivo.ui.theme.LocalEnableBlur
@@ -47,6 +52,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -310,6 +317,39 @@ private fun ItemCardMiuix(
                             state.applyArrowShape(original, MenuIconStore.SHAPE_CIRCLE)
                         }
                     }
+
+                    // 大小
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "大小",
+                            fontSize = 12.sp,
+                            color = colorScheme.onBackground.copy(alpha = 0.6f),
+                        )
+                        Text(
+                            text = item.arrowScale.toString() + "%",
+                            fontSize = 12.sp,
+                            color = colorScheme.onBackground.copy(alpha = 0.6f),
+                        )
+                    }
+                    var sizeValue by remember(original, item.arrowScale) {
+                        mutableFloatStateOf(item.arrowScale.toFloat())
+                    }
+                    Slider(
+                        value = sizeValue,
+                        onValueChange = {
+                            sizeValue = it
+                            state.applyArrowScale(original, it.roundToInt())
+                        },
+                        valueRange = 40f..100f,
+                        showKeyPoints = true,
+                        keyPoints = listOf(40f, 70f, 100f),
+                        magnetThreshold = 0.02f,
+                        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                    )
                 }
             }
         }

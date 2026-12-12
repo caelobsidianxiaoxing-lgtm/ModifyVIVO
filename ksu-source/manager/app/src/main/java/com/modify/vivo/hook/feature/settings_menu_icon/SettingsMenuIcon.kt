@@ -118,7 +118,60 @@ class SettingsMenuIcon : HookFeature {
                 Drawable::class.java,
                 imageHook,
             )
-        }.onFailure { log("setImageDrawable 装载失败：$it") }
+            // 系统内部还有两条不经过 setImageDrawable 的路径：
+            //   setImageResource(int) → updateDrawable(...)
+            // 只挂 setImageDrawable 会漏掉它们，表现就是"有时候图标被换回去了"
+            XposedHelpers.findAndHookMethod(
+                "android.widget.ImageView",
+                loader,
+                "updateDrawable",
+                Drawable::class.java,
+                imageHook,
+            )
+            XposedHelpers.findAndHookMethod(
+                "android.widget.ImageView",
+                loader,
+                "setImageResource",
+                Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        runCatching {
+                            val view = param.thisObject as? ImageView ?: return@runCatching
+                            val drawable = wantedDrawable(view) ?: return@runCatching
+                            if (view.drawable === drawable) return@runCatching
+                            remember(view)
+                            view.setImageDrawable(drawable)
+                            arrowTextWidth[view]?.let { setWidth(view, it) }
+                        }
+                    }
+                },
+            )
+        }.onFailure { log("图标守住 hook 装载失败：$it") }
+    }
+
+    /** 这个控件（已配置的行）应该显示成什么；不认识就返回 null */
+    private fun wantedDrawable(view: ImageView): Drawable? {
+        if (!idsReady) return null
+        val cfg = config ?: return null
+        if (!cfg.enabled) return null
+        val isIcon = view.id == ICON_ID
+        val isArrow = arrowId != 0 && view.id == arrowId
+        if (!isIcon && !isArrow) return null
+        val row = rowOf(view) ?: return null
+        val title = (Views.findById(row, FRAMEWORK_TITLE_ID) as? TextView)?.text?.toString() ?: return null
+        val original = resolveOriginal(title) ?: return null
+        val item = cfg.items[original] ?: return null
+        val index = MenuIconStore.HOME_ITEMS.indexOf(original)
+        if (index < 0) return null
+        if (isIcon) return leftDrawable(view, index, item)
+        if (!MenuIconStore.hasArrow(original)) return null
+        return when (item.arrowMode) {
+            MenuIconSource.MODE_TEXT ->
+                if (item.arrowText.isBlank()) null else arrowTextDrawable(view, index, item.arrowText)
+
+            MenuIconSource.MODE_ICON -> arrowIconDrawable(view, index, item)
+            else -> null
+        }
     }
 
     /**
@@ -130,40 +183,13 @@ class SettingsMenuIcon : HookFeature {
     private val imageHook = object : XC_MethodHook() {
         override fun beforeHookedMethod(param: MethodHookParam) {
             runCatching {
-                if (!idsReady) return@runCatching
-                val cfg = config ?: return@runCatching
-                if (!cfg.enabled) return@runCatching
                 val view = param.thisObject as? ImageView ?: return@runCatching
-                val isIcon = view.id == ICON_ID
-                val isArrow = arrowId != 0 && view.id == arrowId
-                if (!isIcon && !isArrow) return@runCatching
-                val row = rowOf(view) ?: return@runCatching
-                val title = (Views.findById(row, FRAMEWORK_TITLE_ID) as? TextView)?.text?.toString()
-                    ?: return@runCatching
-                val original = resolveOriginal(title) ?: return@runCatching
-                val item = cfg.items[original] ?: return@runCatching
-                val index = MenuIconStore.HOME_ITEMS.indexOf(original)
-                if (index < 0) return@runCatching
-                val drawable = if (isIcon) {
-                    leftDrawable(view, index, item)
-                } else if (!MenuIconStore.hasArrow(original)) {
-                    null
-                } else {
-                    when (item.arrowMode) {
-                        MenuIconSource.MODE_TEXT ->
-                            if (item.arrowText.isBlank()) null
-                            else arrowTextDrawable(view, index, item.arrowText)
-
-                        MenuIconSource.MODE_ICON -> arrowIconDrawable(view, index, item)
-                        else -> null
-                    }
-                } ?: return@runCatching
+                val drawable = wantedDrawable(view) ?: return@runCatching
                 if (param.args.getOrNull(0) === drawable) return@runCatching
                 remember(view)
                 param.args[0] = drawable
-                if (isArrow && item.arrowMode == MenuIconSource.MODE_TEXT) {
-                    arrowTextWidth[view]?.let { setWidth(view, it) }
-                }
+                // 箭头改字/改大图标时，控件宽度要跟着目标宽度走
+                arrowTextWidth[view]?.let { setWidth(view, it) }
             }
         }
     }
@@ -411,10 +437,17 @@ class SettingsMenuIcon : HookFeature {
                 }
                 if (arrow.width <= 0 || arrow.height <= 0) return
                 val drawable = arrowIconDrawable(arrow, index, item) ?: return
-                if (arrow.drawable === drawable) return
+                if (arrow.drawable === drawable) {
+                    arrowTextWidth[arrow]?.let { if (arrow.width != it) setWidth(arrow, it) }
+                    return
+                }
                 remember(arrow)
                 arrow.setImageDrawable(drawable)
-                logOnce("已替换右侧箭头（图标）：" + original + "，形状=" + item.arrowShape)
+                arrowTextWidth[arrow]?.let { setWidth(arrow, it) }
+                logOnce(
+                    "已替换右侧箭头（图标）：" + original + "，形状=" + item.arrowShape +
+                        "，大小=" + item.arrowScale + "%",
+                )
             }
 
             else -> restore(arrow)
@@ -444,16 +477,19 @@ class SettingsMenuIcon : HookFeature {
     ): Drawable? {
         if (item.arrowStamp <= 0L) return null
         if (view.width <= 0 || view.height <= 0) return null
+        // 大小按「行高 × 百分比」算出一个正方形，控件宽度跟着变（否则圆形会被 37px 的窄槽卡住）
+        val side = (view.height * item.arrowScale / 100).coerceAtLeast(8)
         val key = "I|" + index + "|" + item.arrowStamp + "|" + item.arrowShape +
-            "|" + view.width + "x" + view.height
+            "|" + item.arrowScale + "|" + side
         if (appliedKey[view] == key) {
             appliedDrawable[view]?.let { return it }
         }
         val source = MenuIconSource.image(view.context, "arrow", index, item.arrowStamp) ?: return null
-        val bitmap = shapedIcon(view.width, view.height, source, item.arrowShape) ?: return null
+        val bitmap = shapedIcon(side, side, source, item.arrowShape) ?: return null
         val drawable = BitmapDrawable(view.resources, bitmap).apply { gravity = Gravity.CENTER }
         appliedKey[view] = key
         appliedDrawable[view] = drawable
+        arrowTextWidth[view] = side
         return drawable
     }
 
@@ -578,6 +614,7 @@ class SettingsMenuIcon : HookFeature {
             arrowStamp = 0L,
             leftShape = MenuIconSource.SHAPE_SQUARE,
             arrowShape = MenuIconSource.SHAPE_SQUARE,
+            arrowScale = 100,
         )
 
         /** 圆角半径 = 短边 × 这个比例 */
