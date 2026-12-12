@@ -17,5 +17,9 @@ object FeatureRegistry {
         "com.modify.vivo.hook.feature.settings_about_device.SettingsAboutDevice",
         // 设置首页 → 账号区名字 / 小标题 / 圆形头像
         "com.modify.vivo.hook.feature.settings_home_account.SettingsHomeAccount",
+        // 设置一级菜单文字改名（+ 二级 / 三级页面按「页面 + 原文」替换）
+        "com.modify.vivo.hook.feature.settings_menu_text.SettingsMenuText",
+        // 设置一级菜单 → 左侧图标 / 右侧箭头（文字或图标）
+        "com.modify.vivo.hook.feature.settings_menu_icon.SettingsMenuIcon",
     )
 }

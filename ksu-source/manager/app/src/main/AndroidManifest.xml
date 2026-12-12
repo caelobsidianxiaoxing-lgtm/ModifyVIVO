@@ -48,6 +48,18 @@
             android:authorities="com.modify.vivo.account"
             android:exported="true" />
 
+        <!-- 一级菜单改名：被注入的「设置」只读拿配置（写操作一律拒绝） -->
+        <provider
+            android:name=".menutext.MenuTextProvider"
+            android:authorities="com.modify.vivo.menutext"
+            android:exported="true" />
+
+        <!-- 一级菜单图标与箭头：只读拿配置和两张图（写操作一律拒绝） -->
+        <provider
+            android:name=".menuicon.MenuIconProvider"
+            android:authorities="com.modify.vivo.menuicon"
+            android:exported="true" />
+
         <!-- ========== LSPosed 模块声明（只登记，不注入目标应用） ========== -->
         <meta-data
             android:name="xposedmodule"

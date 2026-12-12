@@ -69,6 +69,8 @@ private const val MODULE_PAGE_TITLE = "模块"
 private const val ENTRY_SYSTEM_CARD = "system_card"
 private const val ENTRY_DEVICE_INFO = "device_info"
 private const val ENTRY_ACCOUNT = "account"
+private const val ENTRY_MENU_TEXT = "menu_text"
+private const val ENTRY_STATUS_TEXT = "status_text"
 
 private data class ModuleEntry(
     val id: String,
@@ -99,8 +101,8 @@ private val moduleEntries = listOf(
     ModuleEntry(
         id = "status_text",
         icon = Icons.Filled.Subtitles,
-        title = "修改右侧小字",
-        summary = "状态小字统一替换",
+        title = "一级菜单图标与箭头",
+        summary = "左侧图标 / 右侧箭头（文字或图标）",
     ),
     ModuleEntry(
         id = "menu_text",
@@ -162,6 +164,8 @@ fun ModulePager(
             ENTRY_SYSTEM_CARD -> navigator.push(Route.SystemCard)
             ENTRY_DEVICE_INFO -> navigator.push(Route.DeviceInfo)
             ENTRY_ACCOUNT -> navigator.push(Route.AccountInfo)
+            ENTRY_MENU_TEXT -> navigator.push(Route.MenuText)
+            ENTRY_STATUS_TEXT -> navigator.push(Route.MenuIcon)
         }
     }
     when (LocalUiMode.current) {
