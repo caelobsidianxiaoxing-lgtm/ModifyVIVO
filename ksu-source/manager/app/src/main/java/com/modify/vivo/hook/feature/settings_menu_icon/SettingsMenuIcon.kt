@@ -188,6 +188,15 @@ class SettingsMenuIcon : HookFeature {
                     return@runCatching
                 }
                 val view = param.thisObject as? ImageView ?: return@runCatching
+                // 系统刚写进来的这张就是系统箭头 —— 还没记过就记下来（最可靠的时机）
+                if (!systemArrowCaptured && arrowId != 0 && view.id == arrowId) {
+                    (param.args.getOrNull(0) as? Drawable)?.let { incoming ->
+                        systemArrowDrawable = incoming
+                        systemArrowScaleType = view.scaleType
+                        systemArrowCaptured = true
+                        log("已记下系统箭头：" + incoming.javaClass.simpleName)
+                    }
+                }
                 val wanted = wantedFor(view) ?: return@runCatching
                 if (param.args.getOrNull(0) === wanted.drawable) return@runCatching
                 ensureRecord(view, wanted.rowKey)
@@ -348,12 +357,14 @@ class SettingsMenuIcon : HookFeature {
         val original = resolveOriginal(title) ?: return
         val index = MenuIconStore.HOME_ITEMS.indexOf(original)
         if (index < 0) return
+        // 第一次处理箭头之前，先把「系统箭头」记下来（只记一次，之后还原都用它）
+        captureSystemArrow(row)
         val item = cfg.items[original] ?: EMPTY_ITEM
 
         (Views.findById(row, ICON_ID) as? ImageView)?.let { icon ->
             if (item.leftStamp <= 0L) {
                 // 左图标每行都不一样：行对不上就不能还原（否则会把上一行的图写过来）
-                restore(icon, original, restoreStale = false)
+                restore(icon, original)
             } else {
                 applyWanted(icon, buildLeft(icon, index, item, original), original)
             }
@@ -362,9 +373,9 @@ class SettingsMenuIcon : HookFeature {
         if (arrowId != 0) {
             (Views.findById(row, arrowId) as? ImageView)?.let { arrow ->
                 if (!MenuIconStore.hasArrow(original)) {
-                    // 箭头是系统同一张静态图（每行一样）：行对不上也照样还原，
-                    // 否则被我们改过的箭头会跟着复用的 View 跑到别的行上（真机踩过）
-                    restore(arrow, original, restoreStale = true)
+                    // 箭头：各行的系统箭头是同一张图 → 统一还原成"抓到的系统箭头"，
+                    // 不要用每一行各自记的原图（那会把被改过的图越传越广 = 乱飞）
+                    resetArrow(arrow)
                     return@let
                 }
                 val wanted = when (item.arrowMode) {
@@ -382,7 +393,7 @@ class SettingsMenuIcon : HookFeature {
      */
     private fun applyWanted(view: ImageView, wanted: Wanted?, rowKey: String) {
         if (wanted == null) {
-            restore(view, rowKey)
+            if (arrowId != 0 && view.id == arrowId) resetArrow(view) else restore(view, rowKey)
             return
         }
         ensureRecord(view, rowKey)
@@ -669,22 +680,57 @@ class SettingsMenuIcon : HookFeature {
      * ★ 行不对（控件被列表复用去显示别的行）就**什么都不做**、只丢掉记录 ——
      * 否则会把上一行的原图写到别的行上（真机踩过：底部行冒出最上面那行的系统图标）。
      */
-    private fun restore(view: ImageView, rowKey: String, restoreStale: Boolean = false) {
+    private fun restore(view: ImageView, rowKey: String) {
         val record = applied[view] ?: return
-        if (record.rowKey != rowKey && !restoreStale) {
-            applied.remove(view)
-            return
-        }
         applied.remove(view)
+        if (record.rowKey != rowKey) return
         runCatching {
             if (view.drawable !== record.originalDrawable) view.setImageDrawable(record.originalDrawable)
             view.scaleType = record.originalScaleType
         }
     }
 
+    // ---------------------------------------------------------------- 系统箭头（只记一次）
+
+    private var systemArrowDrawable: Drawable? = null
+    private var systemArrowScaleType: ImageView.ScaleType? = null
+    private var systemArrowCaptured = false
+
+    /**
+     * 记下「系统箭头」长什么样。
+     *
+     * ★ 只记一次：各行的右侧箭头本来就是同一张系统图。
+     * 如果按每一行分别记原图，列表复用时很容易把"已经被我们改过的那张"当成原图，
+     * 于是越还原越乱（真机现象：右侧图标乱飞）。
+     */
+    private fun captureSystemArrow(row: View) {
+        if (systemArrowCaptured || arrowId == 0) return
+        val arrow = Views.findById(row, arrowId) as? ImageView ?: return
+        if (applied.containsKey(arrow)) return
+        val drawable = arrow.drawable ?: return
+        systemArrowDrawable = drawable
+        systemArrowScaleType = arrow.scaleType
+        systemArrowCaptured = true
+        log("已记下系统箭头：" + drawable.javaClass.simpleName)
+    }
+
+    /** 把箭头还原成系统箭头（不依赖某一行记下的原图） */
+    private fun resetArrow(view: ImageView) {
+        applied.remove(view)
+        val system = systemArrowDrawable ?: return
+        runCatching {
+            if (view.drawable !== system) view.setImageDrawable(system)
+            systemArrowScaleType?.let { if (view.scaleType != it) view.scaleType = it }
+        }
+    }
+
     private fun restoreAll() {
         if (applied.isEmpty()) return
         applied.keys.toList().forEach { view ->
+            if (arrowId != 0 && view.id == arrowId) {
+                runCatching { resetArrow(view) }
+                return@forEach
+            }
             val record = applied[view] ?: return@forEach
             runCatching {
                 if (view.drawable !== record.originalDrawable) view.setImageDrawable(record.originalDrawable)
@@ -692,6 +738,7 @@ class SettingsMenuIcon : HookFeature {
             }
         }
         applied.clear()
+        systemArrowCaptured = false
         originalClipChildren.forEach { (group, value) ->
             runCatching { if (group is ViewGroup) group.clipChildren = value }
         }
