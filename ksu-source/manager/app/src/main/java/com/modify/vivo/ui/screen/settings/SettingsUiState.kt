@@ -59,11 +59,10 @@ data class SettingsScreenActions(
     val onInstallOtaModule: () -> Unit,
 )
 
-/** 「禁止升级」那行的副标题（两套 UI 共用，避免文案分叉） */
+/** 「禁止升级」那行的副标题（两套 UI 共用，避免文案分叉；详细结果走 Toast） */
 internal fun blockUpdaterSummary(state: SettingsUiState): String = when {
     state.blockUpdaterBusy -> "正在处理…"
-    state.blockUpdater -> state.blockUpdaterNote.ifBlank { "更新器 / 设置已断网" }
-    state.blockUpdaterNote.isNotBlank() -> state.blockUpdaterNote
+    state.blockUpdater -> "已断网 · 关掉开关即恢复设置联网"
     else -> "清更新提醒与红点，并断掉升级器网络"
 }
 
@@ -73,3 +72,6 @@ internal fun otaModuleSummary(state: SettingsUiState): String = when {
     state.otaModuleNote.isNotBlank() -> state.otaModuleNote
     else -> "刷入模块把系统版本伪装成最高版本，软重启后生效"
 }
+
+/** 系统升级区常驻的小字提醒（只在两卡之间显示一行，不占地方） */
+internal const val OTA_HINT = "以上两项需要 root；「禁止升级」关掉开关即恢复设置联网"

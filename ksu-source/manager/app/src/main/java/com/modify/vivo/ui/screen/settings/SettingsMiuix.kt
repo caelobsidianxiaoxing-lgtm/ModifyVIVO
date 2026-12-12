@@ -173,25 +173,15 @@ fun SettingPagerMiuix(
                             )
                         }
 
-                        // ---------------- 系统升级区的执行结果（有才显示）
-                        val otaNotes = ArrayList<String>()
-                        if (uiState.blockUpdaterNote.isNotBlank()) otaNotes.add(uiState.blockUpdaterNote)
-                        if (uiState.otaModuleNote.isNotBlank()) otaNotes.add(uiState.otaModuleNote)
-                        if (otaNotes.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp),
-                            ) {
-                                otaNotes.forEach { note ->
-                                    Text(
-                                        text = note,
-                                        fontSize = 12.sp,
-                                        color = colorScheme.onBackground.copy(alpha = 0.6f),
-                                    )
-                                }
-                            }
-                        }
+                        // ---------------- 系统升级区：只留一行小字提醒（详细结果走 Toast）
+                        Text(
+                            text = OTA_HINT,
+                            fontSize = 12.sp,
+                            color = colorScheme.onBackground.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                        )
 
                         // ---------------- 板块 2
                         Card(modifier = Modifier.fillMaxWidth()) {

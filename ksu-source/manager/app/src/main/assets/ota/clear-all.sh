@@ -23,6 +23,10 @@
 
 set -u
 
+# 以 root 运行时的 PATH 可能被裁过：显式补齐（am / sqlite3 / settings / pidof / unzip 都在 /system/bin）
+PATH=/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/magisk:$PATH
+export PATH
+
 DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 BADGE="$DIR/clear-badge.sh"
 UPDATE="$DIR/clear-update-notice.sh"

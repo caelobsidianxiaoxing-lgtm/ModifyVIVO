@@ -120,22 +120,13 @@ fun SettingPagerMaterial(
                 }),
             )
 
-            // 系统升级区的执行结果（有才显示）
-            val otaNotes = ArrayList<String>()
-            if (uiState.blockUpdaterNote.isNotBlank()) otaNotes.add(uiState.blockUpdaterNote)
-            if (uiState.otaModuleNote.isNotBlank()) otaNotes.add(uiState.otaModuleNote)
-            if (otaNotes.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    otaNotes.forEach { note ->
-                        Text(
-                            text = note,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                    }
-                }
-            }
+            // 系统升级区：只留一行小字提醒（详细结果走 Toast）
+            Text(
+                text = OTA_HINT,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
             SegmentedColumn(
                 content = listOf({

@@ -41,6 +41,10 @@
 
 set -u
 
+# 以 root 运行时的 PATH 可能被裁过：显式补齐（am / sqlite3 / settings / pidof / unzip 都在 /system/bin）
+PATH=/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/magisk:$PATH
+export PATH
+
 ABE_DB=/data/user_de/0/com.vivo.abe/databases/AppBadge.db
 LDB=/data/user_de/0/com.bbk.launcher2/databases/launcher.db
 PKG=com.android.settings

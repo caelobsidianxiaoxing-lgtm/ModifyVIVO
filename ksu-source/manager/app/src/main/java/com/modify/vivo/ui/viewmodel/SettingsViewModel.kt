@@ -251,23 +251,28 @@ class SettingsViewModel : ViewModel() {
                     blockUpdaterNote = result.message,
                 )
             }
-            if (!result.ok) toast(result.message)
+            // 结果一律用 Toast 提示（页面上只留一行小字说明，不堆长文案）
+            toast(result.message)
         }
     }
 
     /** 「伪系统最高版本」：把内置模块刷进 `/data/adb/modules`，成功后提示软重启 */
     fun installOtaModule() {
         if (_uiState.value.otaModuleBusy) return
+        val previousNote = _uiState.value.otaModuleNote
         _uiState.update { it.copy(otaModuleBusy = true, otaModuleNote = "正在刷入模块…") }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { OtaModuleInstaller.install(appCtx) }
-            _uiState.update {
-                it.copy(
-                    otaModuleBusy = false,
-                    otaModuleNote = result.message,
-                )
+            if (result.ok) {
+                _uiState.update {
+                    it.copy(otaModuleBusy = false, otaModuleNote = "已刷入 · 请进行软重启")
+                }
+                toast("请进行软重启")
+            } else {
+                // 失败不写进状态行（页面只留小字），用 Toast 说清原因；副标题恢复原样
+                _uiState.update { it.copy(otaModuleBusy = false, otaModuleNote = previousNote) }
+                toast(result.message)
             }
-            toast(if (result.ok) "请进行软重启" else result.message)
         }
     }
 

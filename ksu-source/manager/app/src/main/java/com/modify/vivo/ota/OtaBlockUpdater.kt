@@ -44,10 +44,16 @@ internal object OtaBlockUpdater {
             ?: return Result(false, "释放脚本失败（应用私有目录不可写）")
 
         // 1) 清更新提醒 + 桌面角标
-        val (scriptOk, _) = RootShell.execAll("sh '" + dir.absolutePath + "/clear-all.sh'")
-        val notice = RootShell.exec("settings get system bbk_update_notice").trim()
+        val (_, scriptLines) = RootShell.execAll("sh '" + dir.absolutePath + "/clear-all.sh'")
+        val scriptText = scriptLines.joinToString("\n")
+        val notice = RootShell.exec("/system/bin/settings get system bbk_update_notice").trim()
+        // 脚本自己打印「角标已清除」才算清干净（它的退出码不可信，见说明文档）
+        val badgeCleared = scriptText.contains("角标已清除")
 
-        // 2) 断网
+        // 2) 桌面重启：脚本里那步可能因为 PATH 被裁而静默失败，这里用绝对路径再保证一次
+        val launcher = restartLauncher()
+
+        // 3) 断网
         val blockedLabels = ArrayList<String>()
         val blockedUids = ArrayList<Int>()
         val notes = ArrayList<String>()
@@ -58,7 +64,7 @@ internal object OtaBlockUpdater {
                 continue
             }
             if (uid == SYSTEM_UID) {
-                notes.add("$label 与系统共用 uid 1000，未按 uid 断网")
+                notes.add("$label 与系统共用 uid 1000，未断网")
                 continue
             }
             if (applyRules(uid)) {
@@ -72,21 +78,57 @@ internal object OtaBlockUpdater {
         // 兜底：一条规则都没插上 → 直接禁用更新器（同样达到「不再检查更新」）
         var pmDisabled = false
         if (blockedUids.isEmpty()) {
-            pmDisabled = RootShell.execOk("pm disable-user --user 0 com.bbk.updater")
-            if (pmDisabled) notes.add("本机不支持按 uid 断网，已改为禁用更新器")
+            pmDisabled = RootShell.execOk("/system/bin/pm disable-user --user 0 com.bbk.updater")
+            if (pmDisabled) notes.add("已改为禁用更新器")
         }
 
         OtaStore.saveBlocked(context, blockedUids, pmDisabled)
 
         val cleared = notice == "-1"
-        val ok = cleared || blockedUids.isNotEmpty() || pmDisabled
+        val ok = (cleared || badgeCleared) && (blockedUids.isNotEmpty() || pmDisabled || notes.isEmpty())
         val head = buildString {
-            append(if (cleared) "已清更新提醒与桌面红点" else "更新提醒没写进去")
+            append(if (cleared) "已清更新提醒" else "更新提醒没写进去")
+            if (badgeCleared) append("、桌面红点已清")
+            append(if (launcher) "，桌面已重启" else "，桌面没能重启")
             if (blockedLabels.isNotEmpty()) append("；已断网：").append(blockedLabels.joinToString("、"))
             if (pmDisabled) append("；已禁用更新器")
-            if (!scriptOk) append("（脚本返回非 0）")
         }
-        return Result(ok, if (notes.isEmpty()) head else head + "｜" + notes.joinToString("；"))
+        return Result(ok, if (notes.isEmpty()) head else head + "（" + notes.joinToString("；") + "）")
+    }
+
+    /**
+     * 重启桌面让图标角标从数据库重新读一遍（红标才会真的消失）。
+     *
+     * 脚本里也有这一步，但它用的是裸 `am`；root 环境的 PATH 可能被裁过，
+     * `am: not found` 又被 `>/dev/null 2>&1` 吞掉 → 表现就是「点了没重启桌面」。
+     * 这里改用绝对路径，并且**等进程真的回来**再算成功。
+     *
+     * @return 桌面进程是否在 force-stop 之后被系统重新拉起
+     */
+    private fun restartLauncher(): Boolean {
+        val script = "" +
+            "restart_one() {\n" +
+            "  pkg=\"\$1\"\n" +
+            "  [ -n \"\$pkg\" ] || return 1\n" +
+            "  /system/bin/am force-stop \"\$pkg\" >/dev/null 2>&1\n" +
+            "  i=0\n" +
+            "  while [ \$i -lt 12 ]; do\n" +
+            "    /system/bin/pidof \"\$pkg\" >/dev/null 2>&1 && return 0\n" +
+            "    /system/bin/sleep 0.2\n" +
+            "    i=\$((i + 1))\n" +
+            "  done\n" +
+            "  return 1\n" +
+            "}\n" +
+            "restart_one com.bbk.launcher2 && { echo LAUNCHER_OK; exit 0; }\n" +
+            "home=\$(/system/bin/cmd package resolve-activity --brief -a android.intent.action.MAIN " +
+            "-c android.intent.category.HOME 2>/dev/null | /system/bin/tail -1 | /system/bin/cut -d/ -f1)\n" +
+            "if [ -n \"\$home\" ] && [ \"\$home\" != com.bbk.launcher2 ] && restart_one \"\$home\"; then\n" +
+            "  echo LAUNCHER_OK\n" +
+            "  exit 0\n" +
+            "fi\n" +
+            "echo LAUNCHER_FAIL\n"
+        val (_, lines) = RootShell.execAll(script)
+        return lines.any { it.trim() == "LAUNCHER_OK" }
     }
 
     /** 关闭「禁止升级」：删规则、恢复联网 */
