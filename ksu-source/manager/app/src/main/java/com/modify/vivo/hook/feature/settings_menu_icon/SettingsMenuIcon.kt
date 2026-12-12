@@ -187,7 +187,7 @@ class SettingsMenuIcon : HookFeature {
             }
             map
         }
-    }.getOrElse { emptyMap() }
+    }.getOrNull() ?: emptyMap()
 
     /** 行标题 → 一级菜单原文（改名了也能认出来） */
     private fun resolveOriginal(title: String): String? {
