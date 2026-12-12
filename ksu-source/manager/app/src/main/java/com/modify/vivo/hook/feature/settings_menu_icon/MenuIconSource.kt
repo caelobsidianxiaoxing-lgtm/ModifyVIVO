@@ -33,6 +33,7 @@ internal object MenuIconSource {
         val leftStamp: Long,
         val arrowStamp: Long,
         val leftShape: String,
+        val arrowShape: String,
     )
 
     data class Config(
@@ -64,6 +65,7 @@ internal object MenuIconSource {
                         leftStamp = item.optLong("left"),
                         arrowStamp = item.optLong("arrow"),
                         leftShape = item.optString("shape").ifBlank { SHAPE_SQUARE },
+                        arrowShape = item.optString("arrowShape").ifBlank { SHAPE_SQUARE },
                     )
                 }
             }

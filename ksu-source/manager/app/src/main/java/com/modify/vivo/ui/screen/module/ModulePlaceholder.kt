@@ -107,8 +107,8 @@ private val moduleEntries = listOf(
     ModuleEntry(
         id = "menu_text",
         icon = Icons.Filled.TextFields,
-        title = "基础一级菜单文字",
-        summary = "设置首页菜单改名与透明度",
+        title = "菜单文字修改",
+        summary = "首页 23 项 / 顶部标题 / 搜索提示",
     ),
     ModuleEntry(
         id = "device_info",

@@ -234,25 +234,33 @@ private fun ItemCardMiuix(
                 }
             }
 
-            // 右箭头模式
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            // 右箭头模式（飞行模式那行右侧是开关，没有箭头）
+            if (!MenuIconStore.hasArrow(original)) {
                 Text(
-                    text = "右箭头",
+                    text = "这一行右侧是开关，没有箭头可改",
                     fontSize = 12.sp,
-                    color = colorScheme.onBackground.copy(alpha = 0.6f),
+                    color = colorScheme.onBackground.copy(alpha = 0.4f),
                 )
-                ModeButtonMiuix("无", item.arrowMode == MenuIconStore.MODE_NONE) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_NONE)
-                }
-                ModeButtonMiuix("文字", item.arrowMode == MenuIconStore.MODE_TEXT) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_TEXT)
-                }
-                ModeButtonMiuix("图标", item.arrowMode == MenuIconStore.MODE_ICON) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_ICON)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "右箭头",
+                        fontSize = 12.sp,
+                        color = colorScheme.onBackground.copy(alpha = 0.6f),
+                    )
+                    ModeButtonMiuix("无", item.arrowMode == MenuIconStore.MODE_NONE) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_NONE)
+                    }
+                    ModeButtonMiuix("文字", item.arrowMode == MenuIconStore.MODE_TEXT) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_TEXT)
+                    }
+                    ModeButtonMiuix("图标", item.arrowMode == MenuIconStore.MODE_ICON) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_ICON)
+                    }
                 }
             }
 
@@ -276,9 +284,32 @@ private fun ItemCardMiuix(
                         fontSize = 12.sp,
                         color = colorScheme.onBackground.copy(alpha = 0.6f),
                     )
-                    PreviewMiuix(state.arrowPreviews[index], MenuIconStore.SHAPE_SQUARE)
+                    PreviewMiuix(state.arrowPreviews[index], item.arrowShape)
                     TextButton(text = "选择", onClick = onPickArrow)
                     TextButton(text = "清除", onClick = { state.clearArrow(original) })
+                }
+
+                if (item.arrowStamp > 0L) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "形状",
+                            fontSize = 12.sp,
+                            color = colorScheme.onBackground.copy(alpha = 0.6f),
+                        )
+                        ModeButtonMiuix("方形", item.arrowShape == MenuIconStore.SHAPE_SQUARE) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_SQUARE)
+                        }
+                        ModeButtonMiuix("圆角", item.arrowShape == MenuIconStore.SHAPE_ROUND) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_ROUND)
+                        }
+                        ModeButtonMiuix("圆形", item.arrowShape == MenuIconStore.SHAPE_CIRCLE) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_CIRCLE)
+                        }
+                    }
                 }
             }
         }

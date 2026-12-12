@@ -81,6 +81,11 @@ class MenuIconState(
         config = config.withItem(original, item.copy(leftShape = shape))
     }
 
+    fun applyArrowShape(original: String, shape: String) {
+        val item = config.itemOf(original)
+        config = config.withItem(original, item.copy(arrowShape = shape))
+    }
+
     // ------------------------------------------------------------ 选图
 
     fun beginPick(original: String, isArrow: Boolean) {

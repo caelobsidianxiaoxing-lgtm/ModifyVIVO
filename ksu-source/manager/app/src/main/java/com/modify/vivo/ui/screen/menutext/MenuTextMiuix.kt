@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-/** 模块 → 基础一级菜单文字（Miuix 版） */
+/** 模块 → 菜单文字修改（Miuix 版） */
 @Composable
 fun MenuTextMiuix(state: MenuTextState) {
     val navigator = LocalNavigator.current
@@ -61,7 +61,7 @@ fun MenuTextMiuix(state: MenuTextState) {
             BlurredBar(backdrop) {
                 TopAppBar(
                     color = barColor,
-                    title = "基础一级菜单文字",
+                    title = "菜单文字修改",
                     navigationIcon = {
                         IconButton(onClick = { navigator.pop() }) {
                             Icon(
@@ -96,6 +96,9 @@ fun MenuTextMiuix(state: MenuTextState) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         IntroCardMiuix(state)
+
+                        SmallTitle(text = "顶部标题 / 搜索提示")
+                        OtherTextCardMiuix(state)
 
                         SmallTitle(text = "一级菜单（设置首页 · " + MenuTextStore.HOME_ITEMS.size + " 项）")
                         HomeCardMiuix(state)
@@ -151,6 +154,27 @@ private fun IntroCardMiuix(state: MenuTextState) {
                 text = if (state.applied) "已应用（改完再点一次应用）" else "未应用",
                 fontSize = 12.sp,
                 color = colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OtherTextCardMiuix(state: MenuTextState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FieldMiuix(
+                label = "左上角大标题（默认：设置）",
+                value = state.config.toolbarTitle,
+                onValueChange = state::applyToolbarTitle,
+            )
+            FieldMiuix(
+                label = "搜索框提示（默认：搜索设置项）",
+                value = state.config.searchHint,
+                onValueChange = state::applySearchHint,
             )
         }
     }

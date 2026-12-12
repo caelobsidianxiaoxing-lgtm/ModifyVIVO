@@ -204,24 +204,32 @@ private fun ItemCardMaterial(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            if (!MenuIconStore.hasArrow(original)) {
                 Text(
-                    text = "右箭头",
+                    text = "这一行右侧是开关，没有箭头可改",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                ModeButtonMaterial("无", item.arrowMode == MenuIconStore.MODE_NONE) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_NONE)
-                }
-                ModeButtonMaterial("文字", item.arrowMode == MenuIconStore.MODE_TEXT) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_TEXT)
-                }
-                ModeButtonMaterial("图标", item.arrowMode == MenuIconStore.MODE_ICON) {
-                    state.applyArrowMode(original, MenuIconStore.MODE_ICON)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "右箭头",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ModeButtonMaterial("无", item.arrowMode == MenuIconStore.MODE_NONE) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_NONE)
+                    }
+                    ModeButtonMaterial("文字", item.arrowMode == MenuIconStore.MODE_TEXT) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_TEXT)
+                    }
+                    ModeButtonMaterial("图标", item.arrowMode == MenuIconStore.MODE_ICON) {
+                        state.applyArrowMode(original, MenuIconStore.MODE_ICON)
+                    }
                 }
             }
 
@@ -246,9 +254,32 @@ private fun ItemCardMaterial(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    PreviewMaterial(state.arrowPreviews[index], MenuIconStore.SHAPE_SQUARE)
+                    PreviewMaterial(state.arrowPreviews[index], item.arrowShape)
                     TextButton(onClick = onPickArrow) { Text("选择") }
                     TextButton(onClick = { state.clearArrow(original) }) { Text("清除") }
+                }
+
+                if (item.arrowStamp > 0L) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "形状",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ModeButtonMaterial("方形", item.arrowShape == MenuIconStore.SHAPE_SQUARE) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_SQUARE)
+                        }
+                        ModeButtonMaterial("圆角", item.arrowShape == MenuIconStore.SHAPE_ROUND) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_ROUND)
+                        }
+                        ModeButtonMaterial("圆形", item.arrowShape == MenuIconStore.SHAPE_CIRCLE) {
+                            state.applyArrowShape(original, MenuIconStore.SHAPE_CIRCLE)
+                        }
+                    }
                 }
             }
         }

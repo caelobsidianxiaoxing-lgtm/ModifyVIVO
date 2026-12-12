@@ -41,7 +41,7 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object AccountInfo : Route
 
-    /** 模块 → 基础一级菜单文字 */
+    /** 模块 → 菜单文字修改 */
     @Parcelize
     @Serializable
     data object MenuText : Route

@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 「模块 → 基础一级菜单文字」的状态与动作。
+ * 「模块 → 菜单文字修改」的状态与动作。
  *
  * 改动只存内存；点「应用」才落盘（`commit()`）+ 换 stamp，
  * 注入端下次进设置页按新配置替换。两套 UI 共用本类。
@@ -44,6 +44,16 @@ class MenuTextState(
 
     fun applyHome(original: String, value: String) {
         config = config.withHome(original, value.trim())
+    }
+
+    // ------------------------------------------------------------ 顶部标题 / 搜索提示
+
+    fun applyToolbarTitle(value: String) {
+        config = config.copy(toolbarTitle = value.trim())
+    }
+
+    fun applySearchHint(value: String) {
+        config = config.copy(searchHint = value.trim())
     }
 
     // ------------------------------------------------------------ 添加条目

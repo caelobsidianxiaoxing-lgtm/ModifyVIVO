@@ -3,6 +3,7 @@ package com.modify.vivo.hook.feature.settings_menu_text
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import com.modify.vivo.hook.core.HookFeature
 import com.modify.vivo.hook.core.Views
@@ -39,8 +40,10 @@ class SettingsMenuText : HookFeature {
     private var titleId = 0
     private var dashboardId = 0
     private var toolbarTitleId = 0
+    private var searchHintId = 0
 
     private val originalText = WeakHashMap<TextView, CharSequence?>()
+    private val originalHint = WeakHashMap<TextView, CharSequence?>()
     private val homeDecorCache = WeakHashMap<View, Boolean>()
 
     private var appliedLogged = false
@@ -70,8 +73,15 @@ class SettingsMenuText : HookFeature {
                         runCatching {
                             val activity = param.thisObject as? Activity ?: return@runCatching
                             if (activity.packageName != TARGET) return@runCatching
+                            val decor = activity.window?.decorView ?: return@runCatching
                             ensureIds(activity)
                             loadConfig(activity)
+                            val cfg = config ?: return@runCatching
+                            if (!cfg.enabled) return@runCatching
+                            decor.post { runCatching { applyVisibleRows(cfg, decor) } }
+                            decor.postDelayed({
+                                runCatching { applyVisibleRows(cfg, decor) }
+                            }, RETRY_DELAY_MS)
                         }
                     }
                 },
@@ -96,7 +106,35 @@ class SettingsMenuText : HookFeature {
             )
         }.onFailure { log("setText 装载失败：$it") }
 
+        // 搜索框的「搜索设置项」是 hint，不是 text
+        runCatching {
+            XposedHelpers.findAndHookMethod(
+                "android.widget.TextView",
+                loader,
+                "setHint",
+                CharSequence::class.java,
+                hintHook,
+            )
+        }.onFailure { log("setHint 装载失败：$it") }
+
         installRowBindHooks(loader)
+    }
+
+    /** 搜索框提示文字：守住式替换 */
+    private val hintHook = object : XC_MethodHook() {
+        override fun beforeHookedMethod(param: MethodHookParam) {
+            runCatching {
+                if (!idsReady) return@runCatching
+                val cfg = config ?: return@runCatching
+                if (!cfg.enabled || cfg.searchHint.isBlank() || searchHintId == 0) return@runCatching
+                val view = param.thisObject as? TextView ?: return@runCatching
+                if (view.id != searchHintId) return@runCatching
+                val incoming = param.args.getOrNull(0) as? CharSequence
+                if (incoming?.toString() == cfg.searchHint) return@runCatching
+                if (!originalHint.containsKey(view)) originalHint[view] = incoming
+                param.args[0] = cfg.searchHint
+            }
+        }
     }
 
     /**
@@ -189,23 +227,60 @@ class SettingsMenuText : HookFeature {
         if (!cfg.enabled) {
             if (!disabledLogged) {
                 disabledLogged = true
-                log("配置未启用（enabled=false）：先去「模块 → 基础一级菜单文字」点应用")
+                log("配置未启用（enabled=false）：先去「模块 → 菜单文字修改」点应用")
             }
             restoreAll()
             return
         }
         disabledLogged = false
         appliedLogged = false
-        log("配置就绪：一级菜单 " + cfg.home.size + " 项，添加条目 " + cfg.extras.size + " 条")
+        log(
+            "配置就绪：一级菜单 " + cfg.home.size + " 项，添加条目 " + cfg.extras.size +
+                " 条，顶部标题=" + (cfg.toolbarTitle.isNotBlank()) +
+                "，搜索提示=" + (cfg.searchHint.isNotBlank()),
+        )
+    }
+
+    /** 进页面时把已经画好的行也重设一遍（列表复用/刷新后不会丢） */
+    private fun applyVisibleRows(cfg: MenuTextSource.Config, decor: View) {
+        if (dashboardId != 0) {
+            val container = Views.findById(decor, dashboardId) as? ViewGroup
+            if (container != null) {
+                for (i in 0 until container.childCount) {
+                    runCatching { applyHomeRow(cfg, container.getChildAt(i)) }
+                }
+            }
+        }
+        // 左上角大标题
+        if (cfg.toolbarTitle.isNotBlank() && toolbarTitleId != 0) {
+            val title = Views.findById(decor, toolbarTitleId) as? TextView
+            if (title != null && title.text?.toString() != cfg.toolbarTitle) {
+                if (!originalText.containsKey(title)) originalText[title] = title.text
+                title.text = cfg.toolbarTitle
+            }
+        }
+        // 搜索框提示文字
+        if (cfg.searchHint.isNotBlank() && searchHintId != 0) {
+            val edit = Views.findById(decor, searchHintId) as? TextView
+            if (edit != null) {
+                if (!originalHint.containsKey(edit)) originalHint[edit] = edit.hint
+                if (edit.hint?.toString() != cfg.searchHint) edit.hint = cfg.searchHint
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 匹配
 
     private fun resolve(cfg: MenuTextSource.Config, view: TextView, original: String): String? {
         val decor = rootOf(view) ?: return null
+        val home = isHomeDecor(decor)
         // 一级菜单：只在设置首页、只认标题那个 TextView
-        if (idOfTitle() != 0 && view.id == titleId && isHomeDecor(decor)) {
+        if (idOfTitle() != 0 && view.id == titleId && home) {
             cfg.home[original]?.let { if (it.isNotBlank() && it != original) return it }
+        }
+        // 左上角大标题（首页才动）
+        if (home && toolbarTitleId != 0 && view.id == toolbarTitleId && cfg.toolbarTitle.isNotBlank()) {
+            if (cfg.toolbarTitle != original) return cfg.toolbarTitle
         }
         // 添加条目：原文匹配 + 页面标题匹配
         for (extra in cfg.extras) {
@@ -254,6 +329,7 @@ class SettingsMenuText : HookFeature {
             titleId = FRAMEWORK_TITLE_ID
             dashboardId = Views.idOf(context, TARGET, ID_DASHBOARD)
             toolbarTitleId = Views.idOf(context, TARGET, ID_TOOLBAR_TITLE)
+            searchHintId = Views.idOf(context, TARGET, ID_SEARCH_EDIT)
             idsReady = titleId != 0
             log(
                 "id 解析：title=" + titleId +
@@ -266,13 +342,17 @@ class SettingsMenuText : HookFeature {
     // ---------------------------------------------------------------- 还原
 
     private fun restoreAll() {
-        if (originalText.isEmpty()) return
+        if (originalText.isEmpty() && originalHint.isEmpty()) return
         val previous = config
         config = null // 先关掉替换，免得还原时又被自己的 hook 改写
         originalText.forEach { (view, text) ->
             runCatching { view.text = text ?: "" }
         }
+        originalHint.forEach { (view, hint) ->
+            runCatching { view.hint = hint ?: "" }
+        }
         originalText.clear()
+        originalHint.clear()
         if (previous != null) config = previous.copy(enabled = false)
         log("已恢复默认")
     }
@@ -287,10 +367,12 @@ class SettingsMenuText : HookFeature {
 
         const val ID_DASHBOARD = "dashboard_container"
         const val ID_TOOLBAR_TITLE = "originui_vtoolbar_normal_title_rom14_0"
+        const val ID_SEARCH_EDIT = "vigour_search_edit"
 
         /** 行标题用的框架 id（android:id/title），不受混淆影响 */
         val FRAMEWORK_TITLE_ID = android.R.id.title
 
         const val MAX_ANCESTOR = 16
+        const val RETRY_DELAY_MS = 600L
     }
 }

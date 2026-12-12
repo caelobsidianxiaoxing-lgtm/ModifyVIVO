@@ -64,6 +64,10 @@ object MenuTextStore {
     data class Config(
         val home: Map<String, String> = emptyMap(),
         val extras: List<Extra> = emptyList(),
+        /** 设置首页左上角的大标题（默认「设置」） */
+        val toolbarTitle: String = "",
+        /** 设置首页底部搜索框的提示文字（默认「搜索设置项」） */
+        val searchHint: String = "",
     ) {
         fun homeOf(original: String): String = home[original].orEmpty()
 
@@ -138,6 +142,8 @@ object MenuTextStore {
             )
         }
         root.put("extras", extras)
+        root.put("toolbarTitle", config.toolbarTitle)
+        root.put("searchHint", config.searchHint)
         root.toString()
     }.getOrElse { "" }
 
@@ -165,7 +171,12 @@ object MenuTextStore {
                     )
                 }
             }
-            Config(home = home, extras = extras)
+            Config(
+                home = home,
+                extras = extras,
+                toolbarTitle = root.optString("toolbarTitle"),
+                searchHint = root.optString("searchHint"),
+            )
         }.getOrDefault(Config())
     }
 }

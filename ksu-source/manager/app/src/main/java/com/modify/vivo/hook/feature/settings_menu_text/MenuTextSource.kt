@@ -24,6 +24,8 @@ internal object MenuTextSource {
         val stamp: Long,
         val home: Map<String, String>,
         val extras: List<Extra>,
+        val toolbarTitle: String,
+        val searchHint: String,
     )
 
     fun config(context: Context): Config? = runCatching {
@@ -59,6 +61,8 @@ internal object MenuTextSource {
                 stamp = cursor.getLong(1),
                 home = home,
                 extras = extras,
+                toolbarTitle = root.optString("toolbarTitle"),
+                searchHint = root.optString("searchHint"),
             )
         }
     }.getOrNull()

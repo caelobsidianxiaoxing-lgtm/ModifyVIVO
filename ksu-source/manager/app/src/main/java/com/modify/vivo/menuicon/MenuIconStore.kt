@@ -65,6 +65,11 @@ object MenuIconStore {
         "用户与账号",
     )
 
+    /** 右侧是开关、本来就没有箭头的行（不给箭头设置项） */
+    val NO_ARROW_ITEMS: List<String> = listOf("飞行模式")
+
+    fun hasArrow(original: String): Boolean = !NO_ARROW_ITEMS.contains(original)
+
     data class Item(
         val arrowMode: String = MODE_NONE,
         val arrowText: String = "",
@@ -74,10 +79,17 @@ object MenuIconStore {
         val arrowStamp: Long = 0L,
         /** 左图标形状：方形 / 圆角 / 圆形 */
         val leftShape: String = SHAPE_SQUARE,
+        /** 箭头图标形状：方形 / 圆角 / 圆形 */
+        val arrowShape: String = SHAPE_SQUARE,
     ) {
-        fun isEmpty(): Boolean = leftStamp == 0L &&
-            (arrowMode == MODE_NONE || (arrowMode == MODE_TEXT && arrowText.isBlank()) ||
-                (arrowMode == MODE_ICON && arrowStamp == 0L))
+        /**
+         * 只有「什么都没设」才丢。
+         *
+         * 注意：选了「文字」但还没输入文字，也**不能**当空丢掉 ——
+         * 否则模式会被抹回「无」，用户就永远改不了箭头（真机踩过）。
+         */
+        fun isEmpty(): Boolean =
+            leftStamp == 0L && arrowStamp == 0L && arrowMode == MODE_NONE && arrowText.isBlank()
     }
 
     data class Config(val items: Map<String, Item> = emptyMap()) {
@@ -177,7 +189,8 @@ object MenuIconStore {
                     .put("text", item.arrowText)
                     .put("left", item.leftStamp)
                     .put("arrow", item.arrowStamp)
-                    .put("shape", item.leftShape),
+                    .put("shape", item.leftShape)
+                    .put("arrowShape", item.arrowShape),
             )
         }
         JSONObject().put("items", items).toString()
@@ -197,6 +210,7 @@ object MenuIconStore {
                         leftStamp = item.optLong("left"),
                         arrowStamp = item.optLong("arrow"),
                         leftShape = item.optString("shape").ifBlank { SHAPE_SQUARE },
+                        arrowShape = item.optString("arrowShape").ifBlank { SHAPE_SQUARE },
                     )
                     if (!parsed.isEmpty()) items[original] = parsed
                 }

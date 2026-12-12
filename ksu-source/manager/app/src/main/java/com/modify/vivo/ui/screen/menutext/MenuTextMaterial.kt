@@ -31,7 +31,7 @@ import com.modify.vivo.ui.component.material.TopBarBackButton
 import com.modify.vivo.ui.component.material.expressiveTopAppBarColors
 import com.modify.vivo.ui.navigation3.LocalNavigator
 
-/** 模块 → 基础一级菜单文字（Material 版） */
+/** 模块 → 菜单文字修改（Material 版） */
 @Composable
 fun MenuTextMaterial(state: MenuTextState) {
     val navigator = LocalNavigator.current
@@ -40,7 +40,7 @@ fun MenuTextMaterial(state: MenuTextState) {
     ExpressiveScaffold(
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("基础一级菜单文字") },
+                title = { Text("菜单文字修改") },
                 navigationIcon = { TopBarBackButton(onClick = { navigator.pop() }) },
                 colors = expressiveTopAppBarColors(),
                 scrollBehavior = scrollBehavior,
@@ -59,6 +59,9 @@ fun MenuTextMaterial(state: MenuTextState) {
             Spacer(Modifier.height(4.dp))
 
             IntroCardMaterial(state)
+
+            SectionTitle("顶部标题 / 搜索提示")
+            OtherTextCardMaterial(state)
 
             SectionTitle("一级菜单（设置首页 · " + MenuTextStore.HOME_ITEMS.size + " 项）")
             HomeCardMaterial(state)
@@ -117,6 +120,31 @@ private fun IntroCardMaterial(state: MenuTextState) {
                 text = if (state.applied) "已应用（改完再点一次应用）" else "未应用",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OtherTextCardMaterial(state: MenuTextState) {
+    TonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = state.config.toolbarTitle,
+                onValueChange = state::applyToolbarTitle,
+                label = { Text("左上角大标题（默认：设置）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = state.config.searchHint,
+                onValueChange = state::applySearchHint,
+                label = { Text("搜索框提示（默认：搜索设置项）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
