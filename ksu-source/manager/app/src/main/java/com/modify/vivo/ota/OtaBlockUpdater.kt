@@ -41,6 +41,15 @@ internal object OtaBlockUpdater {
     /** root shell 的 PATH 不可信，一律用绝对路径 */
     private const val BIN = "/system/bin/"
 
+    /**
+     * 切到 init 的挂载命名空间再用。
+     *
+     * ★ 踩坑：App 的 root shell 在**应用私有 mount namespace** 里，`/data/user_de/...` 看不见
+     *   （`[ -f AppBadge.db ]` 恒为假），所以 `clear-badge.sh` 一进去就 `exit 1`。
+     *   `nsenter -t 1 -m` 进 init 的 ns 后，DB 正常可见可写。
+     */
+    private const val NS = "/system/bin/nsenter -t 1 -m -- "
+
     private const val UPDATER = "com.bbk.updater"
     private const val SETTINGS = "com.android.settings"
     private const val NOTICE_KEY = "bbk_update_notice"
@@ -66,8 +75,11 @@ internal object OtaBlockUpdater {
         log(context, "id -u = " + RootShell.exec(BIN + "id -u").trim() +
             " ；shell.isRoot = " + RootShell.isRooted)
 
-        // ---- 1) 用户给的那份 clear-all.sh 照跑（清提醒 + 清红点 + 重启桌面） ----
-        val (scriptOk, scriptLines) = RootShell.execAll("sh '" + dir.absolutePath + "/clear-all.sh'")
+        // ---- 1) 用户给的那份 clear-all.sh：**进 init 的挂载命名空间**再跑 ----
+        // ★ 踩坑记录：App 的 root shell 在应用私有 mount namespace 里，
+        //   看不到 /data/user_de/...（`[ -f AppBadge.db ]` 必然为假 → 脚本直接 exit 1）。
+        //   `nsenter -t 1 -m` 切到 init 的 namespace 后一切正常。
+        val (scriptOk, scriptLines) = RootShell.execAll(NS + "sh '" + dir.absolutePath + "/clear-all.sh'")
         scriptLines.forEach { line -> if (line.isNotBlank()) log(context, "脚本| " + line) }
         log(context, "clear-all.sh exitOk=" + scriptOk)
 
@@ -268,32 +280,27 @@ internal object OtaBlockUpdater {
      * 只要 ROM 路径不同就直接 `exit 1`，连改都不改 —— 这是上一轮"红点还在"的原因。
      */
     private fun clearBadgeDirect(context: Context): Boolean {
-        // 库路径在真机上可能不同（这台机器上 ABE 的 AppBadge.db 就不在默认位置），
-        // 所以先**探测**：列出候选目录、按名字找库，把结果全写进日志，再动手。
+        // 所有涉及 /data/user_de 的命令都要走 nsenter（App 的 mount namespace 里看不到它）。
+        // 先探测库的真实路径，再 update + 回读。
         val script = "" +
             "echo 探查\n" +
-            "for d in /data/user_de/0/com.vivo.abe/databases /data/data/com.vivo.abe/databases " +
-            "/data/user/0/com.vivo.abe/databases; do\n" +
-            "  if [ -d \"\$d\" ]; then echo DIR_OK=\$d; " + BIN + "ls \"\$d\" 2>&1 | " + BIN +
-            "head -6; else echo DIR_NO=\$d; fi\n" +
-            "done\n" +
-            "abe=$(" + BIN + "find /data/user_de/0/com.vivo.abe /data/data/com.vivo.abe -name " +
-            "'*Badge*.db' 2>/dev/null | " + BIN + "head -1)\n" +
-            "ldb=$(" + BIN + "find /data/user_de/0/com.bbk.launcher2 /data/data/com.bbk.launcher2 " +
-            "-name 'launcher.db' 2>/dev/null | " + BIN + "head -1)\n" +
+            "abe=\$(" + NS + BIN + "find /data/user_de/0/com.vivo.abe -name '*Badge*.db' " +
+            "2>/dev/null | " + BIN + "head -1)\n" +
+            "ldb=\$(" + NS + BIN + "find /data/user_de/0/com.bbk.launcher2 -name 'launcher.db' " +
+            "2>/dev/null | " + BIN + "head -1)\n" +
             "echo ABE_PATH=\$abe\n" +
             "echo LDB_PATH=\$ldb\n" +
-            "if [ -n \"\$abe\" ] && [ -f \"\$abe\" ]; then\n" +
-            "  " + BIN + "sqlite3 \"\$abe\" \"update AppBadge set num=0, realNum=0, pushNum=0 " +
+            "if [ -n \"\$abe\" ] && " + NS + BIN + "test -f \"\$abe\"; then\n" +
+            "  " + NS + BIN + "sqlite3 \"\$abe\" \"update AppBadge set num=0, realNum=0, pushNum=0 " +
             "where pkg='" + SETTINGS + "';\" 2>&1\n" +
-            "  echo ABE_NOW=\$(" + BIN + "sqlite3 \"\$abe\" \"select num||'/'||realNum from AppBadge " +
+            "  echo ABE_NOW=\$(" + NS + BIN + "sqlite3 \"\$abe\" \"select num||'/'||realNum from AppBadge " +
             "where pkg='" + SETTINGS + "';\" 2>&1)\n" +
-            "  " + BIN + "am force-stop com.vivo.abe >/dev/null 2>&1\n" +
+            "  " + NS + BIN + "am force-stop com.vivo.abe >/dev/null 2>&1\n" +
             "fi\n" +
-            "if [ -n \"\$ldb\" ] && [ -f \"\$ldb\" ]; then\n" +
-            "  " + BIN + "sqlite3 \"\$ldb\" \"update attribute set notificationNum=0 " +
+            "if [ -n \"\$ldb\" ] && " + NS + BIN + "test -f \"\$ldb\"; then\n" +
+            "  " + NS + BIN + "sqlite3 \"\$ldb\" \"update attribute set notificationNum=0 " +
             "where intent like '" + SETTINGS + "/%';\" 2>&1\n" +
-            "  echo LDR_NOW=\$(" + BIN + "sqlite3 \"\$ldb\" \"select notificationNum from attribute " +
+            "  echo LDR_NOW=\$(" + NS + BIN + "sqlite3 \"\$ldb\" \"select notificationNum from attribute " +
             "where intent like '" + SETTINGS + "/%';\" 2>&1)\n" +
             "fi\n" +
             "echo DONE\n"

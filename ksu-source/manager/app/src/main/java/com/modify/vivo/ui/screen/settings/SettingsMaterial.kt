@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -32,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.modify.vivo.R
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.component.material.ExpressiveScaffold
@@ -138,14 +136,7 @@ fun SettingPagerMaterial(
                 )
             }
 
-            // 系统升级区：只留一行小字提醒（详细结果走 Toast）
-            Text(
-                text = OTA_HINT,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-
+            // 系统升级区的提示走 Toast，页面这里不放文字
             SegmentedColumn(
                 content = listOf({
                     SegmentedDropdownItem(

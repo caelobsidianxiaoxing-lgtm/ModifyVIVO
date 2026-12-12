@@ -77,5 +77,3 @@ internal fun otaModuleSummary(state: SettingsUiState): String = when {
     else -> "刷入模块把系统版本伪装成最高版本，软重启后生效"
 }
 
-/** 系统升级区常驻的小字提醒（只在两卡之间显示一行，不占地方） */
-internal const val OTA_HINT = "以上两项需要 root；「禁止升级」关掉开关即恢复设置联网"

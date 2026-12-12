@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.modify.vivo.R
 import com.modify.vivo.ui.UiMode
 import com.modify.vivo.ui.theme.LocalEnableBlur
@@ -44,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -193,17 +191,7 @@ fun SettingPagerMiuix(
                             }
                         }
 
-                        // ---------------- 系统升级区：只留一行小字提醒（详细结果走 Toast）
-                        Text(
-                            text = OTA_HINT,
-                            fontSize = 12.sp,
-                            color = colorScheme.onBackground.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                        )
-
-                        // ---------------- 板块 2
+                        // ---------------- 板块 2（系统升级区不放文字，间距保持默认 12dp）
                         Card(modifier = Modifier.fillMaxWidth()) {
                             OverlayDropdownPreference(
                                 title = "界面风格",
