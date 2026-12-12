@@ -151,7 +151,34 @@ class SettingsMenuText : HookFeature {
             )
         }.onFailure { log("setText(int) 装载失败：$it") }
 
+        // ★ 从资源层就把菜单名换掉：原文根本不会画出来，所以不会"先原文后新文"地闪一下
+        runCatching {
+            val resourcesClass = XposedHelpers.findClass("android.content.res.Resources", loader)
+            XposedBridge.hookAllMethods(resourcesClass, "getText", resourceHook)
+            XposedBridge.hookAllMethods(resourcesClass, "getString", resourceHook)
+        }.onFailure { log("Resources hook 装载失败：$it") }
+
         installRowBindHooks(loader)
+    }
+
+    /**
+     * 菜单名从资源层直接换掉（`Resources.getText/getString`）。
+     *
+     * 只有配置里那一批原文会被换（`cfg.home` 的 key），别的不受影响；
+     * 好处是原文不会先在界面上出现一帧，所以快速滑动也不闪。
+     */
+    private val resourceHook = object : XC_MethodHook() {
+        override fun afterHookedMethod(param: MethodHookParam) {
+            runCatching {
+                val cfg = config ?: return@runCatching
+                if (!cfg.enabled || cfg.home.isEmpty()) return@runCatching
+                val result = param.result as? CharSequence ?: return@runCatching
+                val original = result.toString()
+                val wanted = cfg.home[original] ?: return@runCatching
+                if (wanted.isBlank() || wanted == original) return@runCatching
+                param.result = wanted
+            }
+        }
     }
 
     /** 搜索框提示文字：守住式替换 */

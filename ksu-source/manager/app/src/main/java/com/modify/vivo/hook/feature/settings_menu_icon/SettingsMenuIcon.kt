@@ -63,11 +63,23 @@ class SettingsMenuIcon : HookFeature {
     private var arrowId = 0
     private var dashboardId = 0
 
-    /** 参数的指纹：控件身份 → 指纹；一样就跳过，不碰 View（不闪的根） */
-    private val appliedFingerprint = ConcurrentHashMap<String, String>()
+    /**
+     * 每个控件当前"被我们接管"的记录。
+     *
+     * ★ [rowKey] 是**行的原文**：列表会复用同一个 ImageView 去显示别的行，
+     * 所以"原图"必须跟着行走 —— 行变了就重新抓这一行自己的原图。
+     * 之前只按 View 记原图，结果底部行被还原成最上面那行的系统图标（真机踩过）。
+     */
+    private data class Applied(
+        val rowKey: String,
+        val originalDrawable: Drawable?,
+        val originalScaleType: ImageView.ScaleType,
+        val fingerprint: String,
+        val ourDrawable: Drawable,
+    )
 
-    /** 已经套上去的图（身份比较用） */
-    private val appliedDrawable = WeakHashMap<ImageView, Drawable>()
+    /** 控件 → 接管记录（含这一行的原图 / 原 scaleType / 指纹） */
+    private val applied = WeakHashMap<ImageView, Applied>()
 
     /** 基准尺寸：只记第一次量到的值，后续都按它算百分比 */
     private val baseSizes = ConcurrentHashMap<String, Int>()
@@ -75,20 +87,18 @@ class SettingsMenuIcon : HookFeature {
     /** 画好的图缓存：key 里带全部参数，参数一变 key 就变 */
     private val drawableCache = ConcurrentHashMap<String, Wanted>()
 
-    /** 还原用 */
-    private val originalDrawable = WeakHashMap<ImageView, Drawable?>()
-    private val originalScaleType = WeakHashMap<ImageView, ImageView.ScaleType>()
+    /** 关裁剪的原值（恢复默认时还原） */
     private val originalClipChildren = WeakHashMap<View, Boolean>()
     private val originalClipToPadding = WeakHashMap<View, Boolean>()
 
     /** 改名后的新文字 → 原文（读功能四的只读配置，用于反查行身份） */
     private var aliasToOriginal: Map<String, String> = emptyMap()
 
-    /** adapter 位置 → 原文（兜底） */
-    private val positionToOriginal = HashMap<Int, String>()
-
     /** 已经挂过的 adapter 实现类 */
     private val hookedAdapterClasses = HashSet<String>()
+
+    /** 绑定期标记：这期间不按标题认行（标题还是上一行的） */
+    private var inBind = false
 
     private var appliedLogged = false
     private var missLogged = false
@@ -155,13 +165,14 @@ class SettingsMenuIcon : HookFeature {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
+                            if (inBind) return@runCatching
                             val view = param.thisObject as? ImageView ?: return@runCatching
                             val wanted = wantedFor(view) ?: return@runCatching
                             if (view.drawable === wanted.drawable) return@runCatching
-                            remember(view)
+                            ensureRecord(view, wanted.rowKey)
                             prepare(view, wanted)
                             view.setImageDrawable(wanted.drawable)
-                            markApplied(view, wanted)
+                            markApplied(view, wanted, wanted.rowKey)
                         }
                     }
                 },
@@ -172,13 +183,17 @@ class SettingsMenuIcon : HookFeature {
     private val imageHook = object : XC_MethodHook() {
         override fun beforeHookedMethod(param: MethodHookParam) {
             runCatching {
+                if (inBind) {
+                    // 绑定期间标题还不可信，交给 bindCallback 的 after 统一处理
+                    return@runCatching
+                }
                 val view = param.thisObject as? ImageView ?: return@runCatching
                 val wanted = wantedFor(view) ?: return@runCatching
                 if (param.args.getOrNull(0) === wanted.drawable) return@runCatching
-                remember(view)
+                ensureRecord(view, wanted.rowKey)
                 prepare(view, wanted)
                 param.args[0] = wanted.drawable
-                markApplied(view, wanted)
+                markApplied(view, wanted, wanted.rowKey)
             }
         }
     }
@@ -233,14 +248,21 @@ class SettingsMenuIcon : HookFeature {
     }
 
     private val bindCallback = object : XC_MethodHook() {
+        override fun beforeHookedMethod(param: MethodHookParam) {
+            // 绑定期间这行的标题还是「上一行留下的旧标题」，
+            // 这时候按标题判断会认错行（底部行套上顶部的图标）—— 所以绑定期一律不插手。
+            inBind = true
+        }
+
         override fun afterHookedMethod(param: MethodHookParam) {
             runCatching {
                 val cfg = config ?: return@runCatching
                 if (!cfg.enabled || !idsReady) return@runCatching
                 val holder = param.args.getOrNull(0) ?: return@runCatching
                 val row = XposedHelpers.getObjectField(holder, "itemView") as? View ?: return@runCatching
-                val position = param.args.getOrNull(1) as? Int ?: -1
-                applyRow(cfg, row, position)
+                applyRow(cfg, row)
+            }.also {
+                inBind = false
             }
         }
     }
@@ -270,7 +292,7 @@ class SettingsMenuIcon : HookFeature {
         if (disabledLogged) {
             // 刚被重新打开：缓存的图可能对不上，清掉重来
             drawableCache.clear()
-            appliedFingerprint.clear()
+            applied.clear()
         }
         disabledLogged = false
         appliedLogged = false
@@ -309,38 +331,45 @@ class SettingsMenuIcon : HookFeature {
         if (dashboardId == 0) return
         val container = Views.findById(decor, dashboardId) as? ViewGroup ?: return
         for (i in 0 until container.childCount) {
-            runCatching { applyRow(cfg, container.getChildAt(i), -1) }
+            runCatching { applyRow(cfg, container.getChildAt(i)) }
         }
     }
 
-    private fun applyRow(cfg: MenuIconSource.Config, row: View, position: Int) {
+    /**
+     * 处理一行：只按**行内实际标题**认行（认不出就不动）。
+     *
+     * 不做「位置记忆」兜底 —— 一旦某次读到的标题是上一行残留的，
+     * 记下来的位置映射就是错的，会把图标套到别的行上（真机踩过：最下面套了最上面的图标）。
+     */
+    private fun applyRow(cfg: MenuIconSource.Config, row: View) {
         val titleView = Views.findById(row, FRAMEWORK_TITLE_ID) as? TextView ?: return
         val title = titleView.text?.toString().orEmpty()
         if (title.isBlank()) return
-        val original = resolveOriginal(title)
-            ?: (if (position >= 0) positionToOriginal[position] else null)
-            ?: return
+        val original = resolveOriginal(title) ?: return
         val index = MenuIconStore.HOME_ITEMS.indexOf(original)
         if (index < 0) return
-        if (position >= 0) positionToOriginal[position] = original
         val item = cfg.items[original] ?: EMPTY_ITEM
 
         (Views.findById(row, ICON_ID) as? ImageView)?.let { icon ->
-            if (item.leftStamp <= 0L) restore(icon) else applyWanted(icon, buildLeft(icon, index, item))
+            if (item.leftStamp <= 0L) {
+                restore(icon, original)
+            } else {
+                applyWanted(icon, buildLeft(icon, index, item, original), original)
+            }
         }
 
         if (arrowId != 0) {
             (Views.findById(row, arrowId) as? ImageView)?.let { arrow ->
                 if (!MenuIconStore.hasArrow(original)) {
-                    restore(arrow)
+                    restore(arrow, original)
                     return@let
                 }
                 val wanted = when (item.arrowMode) {
-                    MenuIconSource.MODE_TEXT -> buildArrowText(arrow, index, item)
-                    MenuIconSource.MODE_ICON -> buildArrowIcon(arrow, index, item)
+                    MenuIconSource.MODE_TEXT -> buildArrowText(arrow, index, item, original)
+                    MenuIconSource.MODE_ICON -> buildArrowIcon(arrow, index, item, original)
                     else -> null
                 }
-                if (wanted == null) restore(arrow) else applyWanted(arrow, wanted)
+                applyWanted(arrow, wanted, original)
             }
         }
     }
@@ -348,30 +377,57 @@ class SettingsMenuIcon : HookFeature {
     /**
      * 幂等套用：指纹一样、图也是同一张，就什么都不做（不 invalidate → 不闪）。
      */
-    private fun applyWanted(view: ImageView, wanted: Wanted?) {
+    private fun applyWanted(view: ImageView, wanted: Wanted?, rowKey: String) {
         if (wanted == null) {
-            restore(view)
+            restore(view, rowKey)
             return
         }
-        val key = identityKey(view)
-        val same = appliedFingerprint[key] == wanted.fingerprint && view.drawable === wanted.drawable
+        ensureRecord(view, rowKey)
+        val record = applied[view]
+        val same = record != null && record.rowKey == rowKey &&
+            record.fingerprint == wanted.fingerprint && view.drawable === wanted.drawable
         if (!same) {
-            remember(view)
             prepare(view, wanted)
             if (view.drawable !== wanted.drawable) view.setImageDrawable(wanted.drawable)
-            markApplied(view, wanted)
-            logOnce(
-                "已替换 " + wanted.role + "：" + wanted.fingerprint,
-            )
+            markApplied(view, wanted, rowKey)
+            logOnce("已替换 " + wanted.role + "（" + rowKey + "）：" + wanted.fingerprint)
         } else if (wanted.centerScale) {
             // 系统可能把 scaleType 改回去，这里只补 scale，不碰 drawable
             centerScale(view)
         }
     }
 
-    private fun markApplied(view: ImageView, wanted: Wanted) {
-        appliedDrawable[view] = wanted.drawable
-        appliedFingerprint[identityKey(view)] = wanted.fingerprint
+    /**
+     * 确保控件有一条「属于当前这一行」的记录。
+     *
+     * 行变了（列表复用）→ 把控件**现在的**图记成这一行的原图；
+     * 这一步是"底部行被还原成最上面那行图标"那个 bug 的根治点。
+     */
+    private fun ensureRecord(view: ImageView, rowKey: String) {
+        val old = applied[view]
+        if (old != null && old.rowKey == rowKey) return
+        applied[view] = Applied(
+            rowKey = rowKey,
+            originalDrawable = view.drawable,
+            originalScaleType = view.scaleType,
+            fingerprint = "",
+            ourDrawable = view.drawable ?: return,
+        )
+    }
+
+    private fun markApplied(view: ImageView, wanted: Wanted, rowKey: String) {
+        val old = applied[view]
+        applied[view] = Applied(
+            rowKey = rowKey,
+            originalDrawable = if (old != null && old.rowKey == rowKey) old.originalDrawable else null,
+            originalScaleType = if (old != null && old.rowKey == rowKey) {
+                old.originalScaleType
+            } else {
+                view.scaleType
+            },
+            fingerprint = wanted.fingerprint,
+            ourDrawable = wanted.drawable,
+        )
     }
 
     /** 大的图需要 CENTER（不缩放、可溢出）+ 关掉祖先裁剪，否则会被裁掉 */
@@ -388,9 +444,10 @@ class SettingsMenuIcon : HookFeature {
         val centerScale: Boolean,
         val fingerprint: String,
         val role: String,
+        val rowKey: String,
     )
 
-    private fun buildLeft(view: ImageView, index: Int, item: MenuIconSource.Item): Wanted? {
+    private fun buildLeft(view: ImageView, index: Int, item: MenuIconSource.Item, rowKey: String): Wanted? {
         if (item.leftStamp <= 0L) return null
         val w = baseSize(view, true)
         val h = baseSize(view, false)
@@ -400,12 +457,17 @@ class SettingsMenuIcon : HookFeature {
         val source = MenuIconSource.image(view.context, "left", index, item.leftStamp) ?: return null
         val bitmap = shapedIcon(w, h, source, item.leftShape) ?: return null
         val drawn = BitmapDrawable(view.resources, bitmap).apply { gravity = Gravity.CENTER }
-        val wanted = Wanted(drawn, centerScale = false, fingerprint = fingerprint, role = "左侧图标")
+        val wanted = Wanted(drawn, centerScale = false, fingerprint = fingerprint, role = "左侧图标", rowKey = rowKey)
         drawableCache[fingerprint] = wanted
         return wanted
     }
 
-    private fun buildArrowText(view: ImageView, index: Int, item: MenuIconSource.Item): Wanted? {
+    private fun buildArrowText(
+        view: ImageView,
+        index: Int,
+        item: MenuIconSource.Item,
+        rowKey: String,
+    ): Wanted? {
         val text = item.arrowText
         if (text.isBlank()) return null
         val h = baseSize(view, false)
@@ -414,12 +476,23 @@ class SettingsMenuIcon : HookFeature {
         drawableCache[fingerprint]?.let { return it }
         val rendered = renderText(view, text, h) ?: return null
         val drawn = BitmapDrawable(view.resources, rendered).apply { gravity = Gravity.CENTER }
-        val wanted = Wanted(drawn, centerScale = true, fingerprint = fingerprint, role = "右侧箭头（文字）")
+        val wanted = Wanted(
+            drawn,
+            centerScale = true,
+            fingerprint = fingerprint,
+            role = "右侧箭头（文字）",
+            rowKey = rowKey,
+        )
         drawableCache[fingerprint] = wanted
         return wanted
     }
 
-    private fun buildArrowIcon(view: ImageView, index: Int, item: MenuIconSource.Item): Wanted? {
+    private fun buildArrowIcon(
+        view: ImageView,
+        index: Int,
+        item: MenuIconSource.Item,
+        rowKey: String,
+    ): Wanted? {
         if (item.arrowStamp <= 0L) return null
         val baseH = baseSize(view, false)
         if (baseH <= 0) return null
@@ -431,7 +504,13 @@ class SettingsMenuIcon : HookFeature {
         val source = MenuIconSource.image(view.context, "arrow", index, item.arrowStamp) ?: return null
         val bitmap = shapedIcon(side, side, source, item.arrowShape) ?: return null
         val drawn = BitmapDrawable(view.resources, bitmap).apply { gravity = Gravity.CENTER }
-        val wanted = Wanted(drawn, centerScale = true, fingerprint = fingerprint, role = "右侧箭头（图标）")
+        val wanted = Wanted(
+            drawn,
+            centerScale = true,
+            fingerprint = fingerprint,
+            role = "右侧箭头（图标）",
+            rowKey = rowKey,
+        )
         drawableCache[fingerprint] = wanted
         return wanted
     }
@@ -450,11 +529,11 @@ class SettingsMenuIcon : HookFeature {
         val item = cfg.items[original] ?: return null
         val index = MenuIconStore.HOME_ITEMS.indexOf(original)
         if (index < 0) return null
-        if (isIcon) return buildLeft(view, index, item)
+        if (isIcon) return buildLeft(view, index, item, original)
         if (!MenuIconStore.hasArrow(original)) return null
         return when (item.arrowMode) {
-            MenuIconSource.MODE_TEXT -> buildArrowText(view, index, item)
-            MenuIconSource.MODE_ICON -> buildArrowIcon(view, index, item)
+            MenuIconSource.MODE_TEXT -> buildArrowText(view, index, item, original)
+            MenuIconSource.MODE_ICON -> buildArrowIcon(view, index, item, original)
             else -> null
         }
     }
@@ -484,9 +563,8 @@ class SettingsMenuIcon : HookFeature {
         return value
     }
 
-    /** 用 CENTER：大图原样居中、不被缩小；配合关裁剪就不会被切掉 */
+    /** 用 CENTER：大图原样居中、不被缩小；配合关裁剪就不会被切掉（原 scaleType 记在 Applied 里） */
     private fun centerScale(view: ImageView) {
-        if (!originalScaleType.containsKey(view)) originalScaleType[view] = view.scaleType
         if (view.scaleType != ImageView.ScaleType.CENTER) view.scaleType = ImageView.ScaleType.CENTER
     }
 
@@ -582,31 +660,35 @@ class SettingsMenuIcon : HookFeature {
 
     // ---------------------------------------------------------------- 还原 / 记录
 
-    private fun identityKey(view: View): String = System.identityHashCode(view).toString()
-
-    private fun remember(view: ImageView) {
-        if (!originalDrawable.containsKey(view)) originalDrawable[view] = view.drawable
-        if (!originalScaleType.containsKey(view)) originalScaleType[view] = view.scaleType
-    }
-
-    private fun restore(view: ImageView) {
-        val key = identityKey(view)
-        val had = appliedFingerprint.remove(key) ?: if (appliedDrawable.containsKey(view)) "" else null
-        appliedDrawable.remove(view)
-        if (had == null) return
+    /**
+     * 只还原「这一行自己的」原图。
+     *
+     * ★ 行不对（控件被列表复用去显示别的行）就**什么都不做**、只丢掉记录 ——
+     * 否则会把上一行的原图写到别的行上（真机踩过：底部行冒出最上面那行的系统图标）。
+     */
+    private fun restore(view: ImageView, rowKey: String) {
+        val record = applied[view] ?: return
+        if (record.rowKey != rowKey) {
+            applied.remove(view)
+            return
+        }
+        applied.remove(view)
         runCatching {
-            if (originalDrawable.containsKey(view)) view.setImageDrawable(originalDrawable[view])
-            originalScaleType[view]?.let { view.scaleType = it }
+            if (view.drawable !== record.originalDrawable) view.setImageDrawable(record.originalDrawable)
+            view.scaleType = record.originalScaleType
         }
     }
 
     private fun restoreAll() {
-        if (appliedFingerprint.isEmpty() && appliedDrawable.isEmpty()) return
-        appliedDrawable.keys.toList().forEach { view -> runCatching { restore(view) } }
-        appliedFingerprint.clear()
-        appliedDrawable.clear()
-        originalDrawable.clear()
-        originalScaleType.clear()
+        if (applied.isEmpty()) return
+        applied.keys.toList().forEach { view ->
+            val record = applied[view] ?: return@forEach
+            runCatching {
+                if (view.drawable !== record.originalDrawable) view.setImageDrawable(record.originalDrawable)
+                view.scaleType = record.originalScaleType
+            }
+        }
+        applied.clear()
         originalClipChildren.forEach { (group, value) ->
             runCatching { if (group is ViewGroup) group.clipChildren = value }
         }
